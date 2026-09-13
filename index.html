@@ -13,7 +13,7 @@
     rel="stylesheet">
 
   <!-- Estilos Globais e Design System -->
-  <link rel="stylesheet" href="css/styles.css?v=20260913_5">
+  <link rel="stylesheet" href="css/styles.css?v=20260913_6">
 
   <!-- Firebase SDKs (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -25,12 +25,12 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Módulos da Aplicação (Clean Architecture & SOLID) -->
-  <script src="js/ui-utils.js?v=20260913_5"></script>
-  <script src="js/firebase-service.js?v=20260913_5"></script>
-  <script src="js/pdf-service.js?v=20260913_5"></script>
-  <script src="js/events-controller.js?v=20260913_5"></script>
-  <script src="js/meals-controller.js?v=20260913_5"></script>
-  <script src="js/app.js?v=20260913_5"></script>
+  <script src="js/ui-utils.js?v=20260913_6"></script>
+  <script src="js/firebase-service.js?v=20260913_6"></script>
+  <script src="js/pdf-service.js?v=20260913_6"></script>
+  <script src="js/events-controller.js?v=20260913_6"></script>
+  <script src="js/meals-controller.js?v=20260913_6"></script>
+  <script src="js/app.js?v=20260913_6"></script>
 </head>
 
 <body>
@@ -219,6 +219,12 @@
               <label for="meal-count-gastro">Contagem Gastronomia</label>
               <input type="number" id="meal-count-gastro" min="0" placeholder="Ex: 1250" required>
             </div>
+          </div>
+
+          <div class="form-group">
+            <label for="meal-contracted">Total Contratado (Opcional)</label>
+            <input type="number" id="meal-contracted" min="0" placeholder="Ex: 2500 (número esperado contratado)">
+            <span style="font-size:0.75rem;color:var(--slate-500);">Se preenchido, calcula a % do total servido (Refeitório + Gastronomia) vs contratado.</span>
           </div>
 
           <div style="display:flex;align-items:center;gap:10px;padding:6px 0;">

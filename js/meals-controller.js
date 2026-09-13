@@ -57,15 +57,29 @@ const MealsController = (() => {
       mealsInDate.forEach(meal => {
         const refCount = Number(meal.contagemRefeitorio) || 0;
         const gastroCount = Number(meal.contagemGastronomia) || 0;
-        const diff = gastroCount - refCount;
-        let diffClass = 'diff-zero';
-        let diffText = '0';
-        if (diff > 0) {
-          diffClass = 'diff-pos';
-          diffText = `+${diff}`;
-        } else if (diff < 0) {
-          diffClass = 'diff-neg';
-          diffText = `${diff}`;
+        const totalServido = refCount + gastroCount;
+        const totalContratado = Number(meal.totalContratado) || 0;
+
+        let metric3Label = 'Total Servido';
+        let metric3ValueHtml = '';
+
+        if (totalContratado > 0) {
+          const pct = Math.round((totalServido / totalContratado) * 100);
+          let pctClass = 'pct-pill';
+          if (pct >= 90 && pct <= 110) pctClass = 'pct-pill pct-pill-ok';
+          else if (pct > 110) pctClass = 'pct-pill pct-pill-warn';
+          else pctClass = 'pct-pill';
+
+          metric3Label = '% Contratado';
+          metric3ValueHtml = `
+            <div style="display:flex;flex-direction:column;align-items:center;">
+              <span class="${pctClass}" title="Total Servido: ${totalServido.toLocaleString('pt-BR')} / ${totalContratado.toLocaleString('pt-BR')}">${pct}%</span>
+              <span style="font-size:0.65rem;color:var(--slate-500);margin-top:1px;">${totalServido.toLocaleString('pt-BR')} / ${totalContratado.toLocaleString('pt-BR')}</span>
+            </div>
+          `;
+        } else {
+          metric3Label = 'Total Servido';
+          metric3ValueHtml = `<span class="metric-value">${totalServido.toLocaleString('pt-BR')}</span>`;
         }
 
         const mealColor = UIUtils.getMealColorHex(meal.refeicao);
@@ -105,8 +119,8 @@ const MealsController = (() => {
                 <span class="metric-value">${gastroCount.toLocaleString('pt-BR')}</span>
               </div>
               <div class="metric-item">
-                <span class="metric-label">Variação</span>
-                <span class="diff-pill ${diffClass}">${diffText}</span>
+                <span class="metric-label">${metric3Label}</span>
+                ${metric3ValueHtml}
               </div>
             </div>
 
@@ -174,6 +188,9 @@ const MealsController = (() => {
     if (inputGallery) inputGallery.value = '';
     if (inputCamera) inputCamera.value = '';
 
+    const inputContracted = document.getElementById('meal-contracted');
+    if (inputContracted) inputContracted.value = '';
+
     if (currentEvent) {
       document.getElementById('meal-event-id').value = currentEvent.id;
     }
@@ -202,6 +219,9 @@ const MealsController = (() => {
     document.getElementById('meal-count-gastro').value = meal.contagemGastronomia ?? '';
     document.getElementById('meal-cardapio-ok').checked = Boolean(meal.cardapioOk);
     document.getElementById('meal-notes').value = meal.anotacoes || '';
+
+    const inputContracted = document.getElementById('meal-contracted');
+    if (inputContracted) inputContracted.value = meal.totalContratado ? meal.totalContratado : '';
 
     const inputGallery = document.getElementById('meal-gallery-input');
     const inputCamera = document.getElementById('meal-camera-input');
@@ -326,6 +346,7 @@ const MealsController = (() => {
         refeicao: document.getElementById('meal-type').value,
         contagemRefeitorio: document.getElementById('meal-count-ref').value,
         contagemGastronomia: document.getElementById('meal-count-gastro').value,
+        totalContratado: document.getElementById('meal-contracted') ? document.getElementById('meal-contracted').value : '',
         cardapioOk: document.getElementById('meal-cardapio-ok').checked,
         anotacoes: document.getElementById('meal-notes').value,
         fotos: finalPhotos

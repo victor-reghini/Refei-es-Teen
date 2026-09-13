@@ -189,7 +189,7 @@ const PDFService = (() => {
     const totalRef = processedMeals.length;
     const totalRefeitorio = processedMeals.reduce((acc, m) => acc + (Number(m.contagemRefeitorio) || 0), 0);
     const totalGastronomia = processedMeals.reduce((acc, m) => acc + (Number(m.contagemGastronomia) || 0), 0);
-    const totalDivergencia = totalGastronomia - totalRefeitorio;
+    const totalGeralServido = totalRefeitorio + totalGastronomia;
     const cardapioOkCount = processedMeals.filter(m => m.cardapioOk).length;
     const pctConformidade = totalRef > 0 ? Math.round((cardapioOkCount / totalRef) * 100) : 100;
 
@@ -201,12 +201,7 @@ const PDFService = (() => {
     drawKPICard(margin + 0 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'TOTAL REFEICOES', totalRef, [238, 242, 255], [79, 70, 229]);
     drawKPICard(margin + 1 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'TOTAL REFEITORIO', totalRefeitorio.toLocaleString('pt-BR'), [240, 253, 244], [22, 101, 52]);
     drawKPICard(margin + 2 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'TOTAL GASTRONOMIA', totalGastronomia.toLocaleString('pt-BR'), [254, 243, 199], [146, 64, 14]);
-
-    const diffLabel = totalDivergencia > 0 ? `+${totalDivergencia.toLocaleString('pt-BR')}` : totalDivergencia.toLocaleString('pt-BR');
-    const diffBg = totalDivergencia === 0 ? [241, 245, 249] : (totalDivergencia > 0 ? [254, 242, 242] : [239, 246, 255]);
-    const diffColor = totalDivergencia === 0 ? [71, 85, 105] : (totalDivergencia > 0 ? [153, 27, 27] : [30, 64, 175]);
-    drawKPICard(margin + 3 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'DIVERGENCIA TOTAL', diffLabel, diffBg, diffColor);
-
+    drawKPICard(margin + 3 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'TOTAL SERVIDO', totalGeralServido.toLocaleString('pt-BR'), [239, 246, 255], [30, 64, 175]);
     drawKPICard(margin + 4 * (kpiWidth + kpiGap), cursorY, kpiWidth, kpiHeight, 'CARDAPIO CONFORME', `${pctConformidade}%`, [220, 252, 231], [22, 101, 52]);
 
     cursorY += kpiHeight + 8;
@@ -295,7 +290,8 @@ const PDFService = (() => {
         // Métricas de Contagem
         const refCount = Number(meal.contagemRefeitorio) || 0;
         const gastroCount = Number(meal.contagemGastronomia) || 0;
-        const diff = gastroCount - refCount;
+        const totalServido = refCount + gastroCount;
+        const totalContratado = Number(meal.totalContratado) || 0;
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
@@ -309,24 +305,25 @@ const PDFService = (() => {
 
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
-        doc.text(`Gastronomia: `, margin + 55, metricY);
+        doc.text(`Gastronomia: `, margin + 50, metricY);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(15, 23, 42);
-        doc.text(`${gastroCount.toLocaleString('pt-BR')}`, margin + 74, metricY);
+        doc.text(`${gastroCount.toLocaleString('pt-BR')}`, margin + 69, metricY);
 
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
-        doc.text(`Variacao: `, margin + 110, metricY);
-        doc.setFont('helvetica', 'bold');
-        if (diff > 0) {
-          doc.setTextColor(185, 28, 28);
-          doc.text(`+${diff.toLocaleString('pt-BR')}`, margin + 125, metricY);
-        } else if (diff < 0) {
-          doc.setTextColor(30, 64, 175);
-          doc.text(`${diff.toLocaleString('pt-BR')}`, margin + 125, metricY);
+
+        if (totalContratado > 0) {
+          const pct = Math.round((totalServido / totalContratado) * 100);
+          doc.text(`% Contratado: `, margin + 98, metricY);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(79, 70, 229);
+          doc.text(`${pct}% (${totalServido.toLocaleString('pt-BR')} / ${totalContratado.toLocaleString('pt-BR')})`, margin + 118, metricY);
         } else {
-          doc.setTextColor(71, 85, 105);
-          doc.text(`0`, margin + 125, metricY);
+          doc.text(`Total Servido: `, margin + 98, metricY);
+          doc.setFont('helvetica', 'bold');
+          doc.setTextColor(15, 23, 42);
+          doc.text(`${totalServido.toLocaleString('pt-BR')}`, margin + 118, metricY);
         }
 
         // Observações

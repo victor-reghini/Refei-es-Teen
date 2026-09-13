@@ -470,12 +470,33 @@ textarea:focus {
   margin-top: 1px;
 }
 
-.diff-pill {
-  font-size: 0.75rem;
+.diff-pill,
+.pct-pill {
+  font-size: 0.78rem;
   font-weight: 800;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 9999px;
   display: inline-block;
+}
+
+.pct-pill {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.pct-pill-ok {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.pct-pill-warn {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.pct-pill-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
 }
 
 .diff-zero {
