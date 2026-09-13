@@ -706,6 +706,19 @@ textarea:focus {
   gap: 10px;
 }
 
+/* ACCESSIBLE HIDDEN INPUT FOR MOBILE FILE PICKERS */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 /* DROPZONE FOR PHOTOS */
 .dropzone {
   border: 2px dashed var(--slate-300);
@@ -714,11 +727,46 @@ textarea:focus {
   text-align: center;
   background: var(--slate-50);
   cursor: pointer;
+  display: block;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: all 0.2s ease;
 }
 
+.dropzone:hover,
 .dropzone:active {
   border-color: var(--primary);
   background: var(--primary-light);
+}
+
+.photo-upload-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.photo-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--slate-300);
+  background: white;
+  color: var(--slate-700);
+  cursor: pointer;
+  min-height: 38px;
+  -webkit-tap-highlight-color: transparent;
+  transition: all 0.15s ease;
+}
+
+.photo-upload-btn:active {
+  background: var(--slate-100);
+  transform: scale(0.98);
 }
 
 /* LIGHTBOX */

@@ -169,6 +169,11 @@ const MealsController = (() => {
     document.getElementById('meal-id').value = '';
     document.getElementById('meal-form').reset();
 
+    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputCamera = document.getElementById('meal-camera-input');
+    if (inputPhotos) inputPhotos.value = '';
+    if (inputCamera) inputCamera.value = '';
+
     if (currentEvent) {
       document.getElementById('meal-event-id').value = currentEvent.id;
     }
@@ -198,6 +203,11 @@ const MealsController = (() => {
     document.getElementById('meal-cardapio-ok').checked = Boolean(meal.cardapioOk);
     document.getElementById('meal-notes').value = meal.anotacoes || '';
 
+    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputCamera = document.getElementById('meal-camera-input');
+    if (inputPhotos) inputPhotos.value = '';
+    if (inputCamera) inputCamera.value = '';
+
     pendingPhotos = Array.isArray(meal.fotos) ? [...meal.fotos] : [];
     renderPreviewPhotos();
 
@@ -209,8 +219,17 @@ const MealsController = (() => {
    * @param {Event} event 
    */
   async function handlePhotoSelection(event) {
-    const files = Array.from(event.target.files);
+    const files = Array.from(event.target.files || []);
     if (files.length === 0) return;
+
+    const gallery = document.getElementById('meal-photos-preview-gallery');
+    if (gallery) {
+      const loadingEl = document.createElement('div');
+      loadingEl.id = 'photo-loading-indicator';
+      loadingEl.style.cssText = 'font-size:0.8rem;color:var(--primary);padding:6px;font-weight:600;display:flex;align-items:center;gap:6px;';
+      loadingEl.innerHTML = '<span>⏳</span> Processando foto(s)...';
+      gallery.appendChild(loadingEl);
+    }
 
     for (const file of files) {
       try {
@@ -224,11 +243,16 @@ const MealsController = (() => {
         });
       } catch (err) {
         console.error('MealsController: erro ao comprimir imagem:', err);
+        UIUtils.showToast('Erro ao processar imagem selecionada.', 'error');
       }
     }
 
+    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputCamera = document.getElementById('meal-camera-input');
+    if (inputPhotos) inputPhotos.value = '';
+    if (inputCamera) inputCamera.value = '';
+
     renderPreviewPhotos();
-    event.target.value = '';
   }
 
   /**
