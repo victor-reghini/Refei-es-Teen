@@ -13,7 +13,7 @@
     rel="stylesheet">
 
   <!-- Estilos Globais e Design System -->
-  <link rel="stylesheet" href="css/styles.css?v=20260913_4">
+  <link rel="stylesheet" href="css/styles.css?v=20260913_5">
 
   <!-- Firebase SDKs (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
@@ -25,12 +25,12 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Módulos da Aplicação (Clean Architecture & SOLID) -->
-  <script src="js/ui-utils.js?v=20260913_4"></script>
-  <script src="js/firebase-service.js?v=20260913_4"></script>
-  <script src="js/pdf-service.js?v=20260913_4"></script>
-  <script src="js/events-controller.js?v=20260913_4"></script>
-  <script src="js/meals-controller.js?v=20260913_4"></script>
-  <script src="js/app.js?v=20260913_4"></script>
+  <script src="js/ui-utils.js?v=20260913_5"></script>
+  <script src="js/firebase-service.js?v=20260913_5"></script>
+  <script src="js/pdf-service.js?v=20260913_5"></script>
+  <script src="js/events-controller.js?v=20260913_5"></script>
+  <script src="js/meals-controller.js?v=20260913_5"></script>
+  <script src="js/app.js?v=20260913_5"></script>
 </head>
 
 <body>
@@ -233,33 +233,35 @@
             <textarea id="meal-notes" rows="2" placeholder="Anotações sobre a refeição, reposição..."></textarea>
           </div>
 
-          <!-- UPLOAD DE FOTOS (1 OU MAIS) -->
+          <!-- UPLOAD DE FOTOS (CÂMERA OU GALERIA) -->
           <div class="form-group">
             <label>Fotos da Refeição (1 ou mais)</label>
             
-            <!-- Inputs nativos acessíveis -->
-            <input type="file" id="meal-photos-input" class="sr-only" multiple accept="image/*"
-              onchange="MealsController.handlePhotoSelection(event)">
+            <!-- Inputs nativos independentes -->
+            <!-- Input 1: Câmera Direta com capture -->
             <input type="file" id="meal-camera-input" class="sr-only" accept="image/*" capture="environment"
               onchange="MealsController.handlePhotoSelection(event)">
 
-            <!-- Dropzone como Label nativo para disparar a seleção no mobile sem depender de script .click() -->
-            <label for="meal-photos-input" class="dropzone" id="dropzone-label">
-              <div style="font-size:1.6rem;margin-bottom:4px;">📸</div>
-              <div style="font-weight:700;font-size:0.92rem;color:var(--primary);">Adicionar Fotos da Refeição</div>
-              <div style="font-size:0.75rem;color:var(--slate-500);margin-top:2px;">Toque para abrir a galeria ou câmera</div>
+            <!-- Input 2: Galeria / Arquivos sem capture (múltiplo) -->
+            <input type="file" id="meal-gallery-input" class="sr-only" multiple accept="image/*,image/jpeg,image/png,image/webp,image/heic"
+              onchange="MealsController.handlePhotoSelection(event)">
 
-              <div class="photo-upload-actions">
-                <label for="meal-camera-input" class="photo-upload-btn" onclick="event.stopPropagation()">
-                  <span>📷</span> Tirar Foto
-                </label>
-                <label for="meal-photos-input" class="photo-upload-btn" onclick="event.stopPropagation()">
-                  <span>🖼️</span> Galeria / Arquivos
-                </label>
-              </div>
-            </label>
+            <!-- Grade de Opções Independentes -->
+            <div class="photo-picker-grid">
+              <label for="meal-camera-input" class="photo-picker-card" id="btn-pick-camera">
+                <div class="photo-picker-icon">📷</div>
+                <div class="photo-picker-title">Usar Câmera</div>
+                <div class="photo-picker-sub">Tirar foto na hora</div>
+              </label>
 
-            <div class="photo-gallery" id="meal-photos-preview-gallery" style="margin-top:8px;">
+              <label for="meal-gallery-input" class="photo-picker-card" id="btn-pick-gallery">
+                <div class="photo-picker-icon">🖼️</div>
+                <div class="photo-picker-title">Galeria / Arquivos</div>
+                <div class="photo-picker-sub">Escolher foto(s) salvas</div>
+              </label>
+            </div>
+
+            <div class="photo-gallery" id="meal-photos-preview-gallery" style="margin-top:10px;">
               <!-- Miniaturas anexadas antes de salvar -->
             </div>
           </div>

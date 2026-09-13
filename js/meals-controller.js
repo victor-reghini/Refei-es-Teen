@@ -169,9 +169,9 @@ const MealsController = (() => {
     document.getElementById('meal-id').value = '';
     document.getElementById('meal-form').reset();
 
-    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputGallery = document.getElementById('meal-gallery-input');
     const inputCamera = document.getElementById('meal-camera-input');
-    if (inputPhotos) inputPhotos.value = '';
+    if (inputGallery) inputGallery.value = '';
     if (inputCamera) inputCamera.value = '';
 
     if (currentEvent) {
@@ -203,9 +203,9 @@ const MealsController = (() => {
     document.getElementById('meal-cardapio-ok').checked = Boolean(meal.cardapioOk);
     document.getElementById('meal-notes').value = meal.anotacoes || '';
 
-    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputGallery = document.getElementById('meal-gallery-input');
     const inputCamera = document.getElementById('meal-camera-input');
-    if (inputPhotos) inputPhotos.value = '';
+    if (inputGallery) inputGallery.value = '';
     if (inputCamera) inputCamera.value = '';
 
     pendingPhotos = Array.isArray(meal.fotos) ? [...meal.fotos] : [];
@@ -247,9 +247,9 @@ const MealsController = (() => {
       }
     }
 
-    const inputPhotos = document.getElementById('meal-photos-input');
+    const inputGallery = document.getElementById('meal-gallery-input');
     const inputCamera = document.getElementById('meal-camera-input');
-    if (inputPhotos) inputPhotos.value = '';
+    if (inputGallery) inputGallery.value = '';
     if (inputCamera) inputCamera.value = '';
 
     renderPreviewPhotos();
