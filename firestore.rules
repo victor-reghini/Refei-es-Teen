@@ -1,0 +1,126 @@
+rules_version = '2';
+
+// Regras do Firestore - Refeições Teen
+//
+// Só entra quem tem um documento em "usuarios" e não está bloqueado:
+//   ID do documento: e-mail da conta Google, todo em minúsculas
+//   Campo "papel" (string): "admin" ou "editor"
+//   Campo "bloqueado" (boolean, opcional): true impede qualquer acesso
+//
+//   editor: vê, registra, edita e exclui eventos, refeições e cardápios
+//   admin:  faz tudo isso e também autoriza e bloqueia pessoas (aba Acessos)
+//
+// O primeiro admin é criado à mão no console; os demais, pela aba Acessos.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // email_verified impede que alguém crie uma conta com o e-mail de outra pessoa
+    function identificado() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function email() {
+      return request.auth.token.email.lower();
+    }
+
+    function temPapel(papeis) {
+      let cadastro = get(/databases/$(database)/documents/usuarios/$(email())).data;
+      return cadastro.papel in papeis && cadastro.get('bloqueado', false) == false;
+    }
+
+    function ehEquipe() {
+      return identificado() && temPapel(['admin', 'editor']);
+    }
+
+    function ehAdmin() {
+      return identificado() && temPapel(['admin']);
+    }
+
+    // Autoria: ninguém grava em nome de outra pessoa nem troca quem criou o registro
+    function autoriaNova() {
+      return request.resource.data.criadoPor == email()
+        && request.resource.data.atualizadoPor == email();
+    }
+
+    function autoriaMantida() {
+      return request.resource.data.atualizadoPor == email()
+        && request.resource.data.get('criadoPor', '') == resource.data.get('criadoPor', '');
+    }
+
+    function dataValida(valor) {
+      return valor is string && valor.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function textoCurto(valor) {
+      return valor is string && valor.size() > 0 && valor.size() <= 200;
+    }
+
+    function eventoValido(e) {
+      return textoCurto(e.nome)
+        && e.local is string && e.local.size() <= 200
+        && e.descricao is string && e.descricao.size() <= 5000
+        && dataValida(e.dataInicio)
+        && dataValida(e.dataFim)
+        && e.ativo is bool;
+    }
+
+    function refeicaoValida(r) {
+      return textoCurto(r.eventoId)
+        && dataValida(r.data)
+        && textoCurto(r.refeicao)
+        && r.contagemRefeitorio is number && r.contagemRefeitorio >= 0
+        && r.contagemGastronomia is number && r.contagemGastronomia >= 0
+        && r.totalContratado is number && r.totalContratado >= 0
+        && r.cardapioOk is bool
+        && r.anotacoes is string && r.anotacoes.size() <= 5000
+        && r.fotos is list;
+    }
+
+    function cardapioValido(c) {
+      return textoCurto(c.eventoId)
+        && dataValida(c.data)
+        && textoCurto(c.refeicao)
+        && c.quantidade is number && c.quantidade >= 0
+        && c.horario is string && c.horario.size() <= 40
+        && c.itens is list && c.itens.size() <= 100;
+    }
+
+    match /usuarios/{usuarioId} {
+      // Cada pessoa lê o próprio cadastro, mesmo bloqueada, para o app saber o que mostrar
+      allow get: if identificado() && usuarioId == email();
+      allow read: if ehAdmin();
+      // Ninguém altera o próprio acesso: assim sempre sobra pelo menos um admin
+      allow create, update: if ehAdmin()
+        && usuarioId != email()
+        && usuarioId == usuarioId.lower()
+        && request.resource.data.papel in ['admin', 'editor']
+        && request.resource.data.bloqueado is bool
+        && request.resource.data.atualizadoPor == email();
+    }
+
+    match /eventos/{eventoId} {
+      allow read, delete: if ehEquipe();
+      allow create: if ehEquipe() && autoriaNova() && eventoValido(request.resource.data);
+      allow update: if ehEquipe() && autoriaMantida() && eventoValido(request.resource.data);
+    }
+
+    match /refeicoes/{refeicaoId} {
+      allow read, delete: if ehEquipe();
+      allow create: if ehEquipe() && autoriaNova() && refeicaoValida(request.resource.data);
+      // O envio de fotos em segundo plano só completa o campo "fotos" e não conta como edição
+      allow update: if ehEquipe() && refeicaoValida(request.resource.data)
+        && (autoriaMantida()
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fotos']));
+    }
+
+    match /cardapios/{cardapioId} {
+      allow read, delete: if ehEquipe();
+      allow create, update: if ehEquipe()
+        && request.resource.data.atualizadoPor == email()
+        && cardapioValido(request.resource.data);
+    }
+
+    // Qualquer outro caminho fica bloqueado por padrão.
+  }
+}

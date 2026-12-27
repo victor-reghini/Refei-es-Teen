@@ -8,15 +8,20 @@
 const App = (() => {
   'use strict';
 
-  // Estado Centralizado da Aplicação
+  // Estado Centralizado da Aplicação, mantido em dia pelas leituras em tempo real
   const state = {
     events: [],
     meals: [],
+    cardapios: [],
     activeEvent: null
   };
 
+  // Funções que cancelam as leituras em tempo real
+  let stopEvents = null;
+  let stopEventData = [];
+
   /**
-   * Retorna cópia do estado atual
+   * Retorna o estado atual
    */
   function getState() {
     return state;
@@ -25,187 +30,167 @@ const App = (() => {
   /**
    * Inicialização da aplicação
    */
-  async function init() {
-    try {
-      FirebaseService.init();
-      await loadInitialData();
-    } catch (err) {
-      console.error('App: erro durante a inicialização:', err);
-      UIUtils.showToast('Erro ao inicializar o aplicativo.', 'error');
-    }
+  function init() {
+    FirebaseService.init();
+    AuthService.init(start, stop);
   }
 
   /**
-   * Carrega lista inicial de eventos e refeições
+   * Começa a acompanhar os dados quando o acesso é liberado
    */
-  async function loadInitialData() {
-    try {
-      state.events = await FirebaseService.getEvents();
-
-      // Se nenhum evento existir, cria um evento padrão automaticamente
-      if (state.events.length === 0) {
-        const defaultEvent = await FirebaseService.createEvent({
-          nome: 'TeenStreet Brasil 2026',
-          local: 'Maringá - PR',
-          dataInicio: new Date().toISOString().split('T')[0],
-          dataFim: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-          descricao: 'Acampamento Anual TeenStreet',
-          ativo: true
-        });
-        state.events = [defaultEvent];
-      }
-
-      state.activeEvent = state.events.find(e => e.ativo) || state.events[0];
-
-      updateEventSelectors();
-      updateBanner();
-      await reloadMeals();
-      EventsController.render(state.events, state.activeEvent);
-    } catch (err) {
-      console.error('App: erro ao carregar dados iniciais:', err);
-      UIUtils.showToast('Erro ao carregar dados do sistema.', 'error');
-    }
+  function start() {
+    SyncService.start();
+    stopEvents = FirebaseService.watchEvents(handleEvents);
   }
 
   /**
-   * Alterna entre a visualização de Refeições e a de Eventos
-   * @param {'meals'|'events'} tab 
+   * Para tudo quando a sessão termina ou é bloqueada
+   */
+  function stop() {
+    SyncService.stop();
+    AccessController.close();
+    UIUtils.closeModal('modal-meal');
+    UIUtils.closeModal('modal-event');
+    if (stopEvents) stopEvents();
+    stopEvents = null;
+    selectEvent(null);
+    state.events = [];
+  }
+
+  function handleEvents(events) {
+    state.events = events;
+    const current = state.activeEvent && events.find(e => e.id === state.activeEvent.id);
+
+    updateEventSelectors();
+    if (current) {
+      state.activeEvent = current;
+      updateBanner();
+    } else {
+      selectEvent(events.find(e => e.ativo) || events[0] || null);
+    }
+    EventsController.render(state.events, state.activeEvent);
+  }
+
+  /**
+   * Troca o evento em exibição e passa a acompanhar os dados dele
+   * @param {Object|null} event
+   */
+  function selectEvent(event) {
+    stopEventData.forEach(stopWatching => stopWatching());
+    stopEventData = [];
+    state.activeEvent = event;
+    state.meals = [];
+    state.cardapios = [];
+    updateBanner();
+
+    if (!event) {
+      MealsController.refresh();
+      return;
+    }
+    document.getElementById('meals-container').innerHTML = '<div class="empty-state"><p>Carregando refeições...</p></div>';
+    stopEventData = [
+      FirebaseService.watchMeals(event.id, meals => {
+        state.meals = meals;
+        MealsController.refresh();
+      }),
+      FirebaseService.watchCardapios(event.id, cardapios => {
+        state.cardapios = cardapios;
+        MealsController.refresh();
+      })
+    ];
+  }
+
+  /**
+   * Alterna entre as abas
+   * @param {'meals'|'events'|'access'} tab 
    */
   function switchTab(tab) {
-    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
-    document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.toggle('active', btn.id === `tab-btn-${tab}`));
+    document.querySelectorAll('.view-section').forEach(sec => sec.classList.toggle('active', sec.id === `view-${tab}`));
 
-    if (tab === 'events') {
-      const btnEvents = document.getElementById('tab-btn-events');
-      const viewEvents = document.getElementById('view-events');
-      if (btnEvents) btnEvents.classList.add('active');
-      if (viewEvents) viewEvents.classList.add('active');
-      EventsController.render(state.events, state.activeEvent);
-    } else {
-      const btnMeals = document.getElementById('tab-btn-meals');
-      const viewMeals = document.getElementById('view-meals');
-      if (btnMeals) btnMeals.classList.add('active');
-      if (viewMeals) viewMeals.classList.add('active');
-      MealsController.render(state.meals);
-    }
+    if (tab === 'events') EventsController.render(state.events, state.activeEvent);
+    if (tab === 'access') AccessController.open();
   }
 
   /**
    * Atualiza as informações do banner do evento ativo
    */
   function updateBanner() {
-    if (!state.activeEvent) return;
-    const nameEl = document.getElementById('banner-event-name');
-    const datesEl = document.getElementById('banner-event-dates');
-    const locEl = document.getElementById('banner-event-location');
+    const event = state.activeEvent;
     const badgeEl = document.getElementById('banner-event-badge');
-    const selectEl = document.getElementById('event-selector-dropdown');
 
-    if (nameEl) nameEl.textContent = state.activeEvent.nome;
-    if (datesEl) {
-      datesEl.textContent = `🗓️ ${UIUtils.formatDateBR(state.activeEvent.dataInicio)} até ${UIUtils.formatDateBR(state.activeEvent.dataFim || state.activeEvent.dataInicio)}`;
-    }
-    if (locEl) {
-      locEl.textContent = state.activeEvent.local ? `📍 ${state.activeEvent.local}` : '📍 Sem local';
-    }
-    if (badgeEl) {
-      if (state.activeEvent.ativo) {
-        badgeEl.textContent = 'Ativo';
-        badgeEl.className = 'event-badge badge-active';
-      } else {
-        badgeEl.textContent = 'Histórico';
-        badgeEl.className = 'event-badge badge-inactive';
-      }
-    }
-    if (selectEl) {
-      selectEl.value = state.activeEvent.id;
-    }
+    document.getElementById('banner-event-name').textContent = event ? event.nome : 'Nenhum evento cadastrado';
+    document.getElementById('banner-event-dates').textContent = event
+      ? `🗓️ ${UIUtils.formatDateBR(event.dataInicio)} até ${UIUtils.formatDateBR(event.dataFim || event.dataInicio)}` : '';
+    document.getElementById('banner-event-location').textContent = event ? `📍 ${event.local || 'Sem local'}` : '';
+    document.getElementById('banner-event-actions').hidden = !event;
+    badgeEl.hidden = !event;
+    if (!event) return;
+
+    badgeEl.textContent = event.ativo ? 'Ativo' : 'Histórico';
+    badgeEl.className = `event-badge ${event.ativo ? 'badge-active' : 'badge-inactive'}`;
+    document.getElementById('event-selector-dropdown').value = event.id;
   }
 
   /**
    * Preenche os elementos select com os eventos cadastrados
    */
   function updateEventSelectors() {
-    const bannerDropdown = document.getElementById('event-selector-dropdown');
-    const modalDropdown = document.getElementById('meal-event-id');
+    const options = state.events.map(e =>
+      `<option value="${e.id}">${UIUtils.escapeHtml(e.nome)} (${UIUtils.formatDateBR(e.dataInicio)})</option>`
+    ).join('');
 
-    let options = '';
-    state.events.forEach(e => {
-      options += `<option value="${e.id}">${UIUtils.escapeHtml(e.nome)} (${UIUtils.formatDateBR(e.dataInicio)})</option>`;
+    ['event-selector-dropdown', 'meal-event-id'].forEach(id => {
+      const select = document.getElementById(id);
+      const selected = select.value; // O formulário pode estar aberto durante a atualização
+      select.innerHTML = options;
+      if (state.events.some(e => e.id === selected)) select.value = selected;
     });
-
-    if (bannerDropdown) bannerDropdown.innerHTML = options;
-    if (modalDropdown) modalDropdown.innerHTML = options;
   }
 
   /**
    * Altera o evento ativo selecionado
    * @param {string} eventId 
    */
-  async function setActiveEvent(eventId) {
+  function setActiveEvent(eventId) {
     const selected = state.events.find(e => e.id === eventId);
-    if (selected) {
-      state.activeEvent = selected;
-      updateBanner();
-      await reloadMeals();
-    }
+    if (selected) selectEvent(selected);
   }
 
   /**
    * Seleciona o evento e direciona o usuário para a aba de refeições
    * @param {string} eventId 
    */
-  async function selectAndOpenEvent(eventId) {
-    await setActiveEvent(eventId);
+  function selectAndOpenEvent(eventId) {
+    setActiveEvent(eventId);
     switchTab('meals');
   }
 
   /**
-   * Recarrega as refeições do evento ativo
+   * Exporta o relatório em PDF de um evento
+   * @param {string} eventId - Padrão: evento ativo
    */
-  async function reloadMeals() {
-    if (!state.activeEvent) return;
-    state.meals = await FirebaseService.getMealsByEvent(state.activeEvent.id);
-    MealsController.render(state.meals);
-    MealsController.updateKPIs(state.meals);
-  }
-
-  /**
-   * Recarrega a lista de eventos e sincroniza visualizações
-   */
-  async function refreshEvents() {
-    state.events = await FirebaseService.getEvents();
-    if (!state.activeEvent || !state.events.some(e => e.id === state.activeEvent.id)) {
-      state.activeEvent = state.events.find(e => e.ativo) || state.events[0] || null;
-    }
-    updateEventSelectors();
-    updateBanner();
-    EventsController.render(state.events, state.activeEvent);
-    await reloadMeals();
-  }
-
-  /**
-   * Exporta o relatório em PDF do evento atualmente ativo
-   */
-  async function exportActiveEventPDF() {
-    if (!state.activeEvent) {
-      UIUtils.showToast('Nenhum evento ativo selecionado para exportar.', 'error');
+  async function exportEventPDF(eventId = state.activeEvent && state.activeEvent.id) {
+    const event = state.events.find(e => e.id === eventId);
+    if (!event) {
+      UIUtils.showToast('Nenhum evento selecionado para exportar.', 'error');
       return;
     }
-    UIUtils.showToast('Gerando PDF...', 'info');
-    await PDFService.generateMealReportPDF(state.activeEvent, state.meals);
-    UIUtils.showToast('PDF gerado com sucesso!', 'success');
-  }
 
-  /**
-   * Exporta o relatório em PDF de um evento específico
-   * @param {Object} event 
-   */
-  async function exportEventPDF(event) {
     UIUtils.showToast(`Gerando PDF do evento ${event.nome}...`, 'info');
-    const meals = await FirebaseService.getMealsByEvent(event.id);
-    await PDFService.generateMealReportPDF(event, meals);
-    UIUtils.showToast('PDF gerado com sucesso!', 'success');
+    try {
+      const [meals, cardapios] = await Promise.all([
+        FirebaseService.getByEvent('refeicoes', event.id),
+        FirebaseService.getByEvent('cardapios', event.id)
+      ]);
+      meals.sort((a, b) => a.data.localeCompare(b.data)
+        || FirebaseService.getMealOrder(a.refeicao) - FirebaseService.getMealOrder(b.refeicao));
+      await PDFService.generateMealReportPDF(event, MealsController.withContracted(meals, cardapios));
+      UIUtils.showToast('PDF gerado com sucesso!', 'success');
+    } catch (err) {
+      console.error('App: erro ao gerar PDF:', err);
+      UIUtils.showToast('Erro ao gerar o PDF.', 'error');
+    }
   }
 
   return {
@@ -214,41 +199,17 @@ const App = (() => {
     switchTab,
     setActiveEvent,
     selectAndOpenEvent,
-    reloadMeals,
-    refreshEvents,
-    updateBanner,
-    updateEventSelectors,
-    exportActiveEventPDF,
     exportEventPDF
   };
 })();
 
-// Bootstrap ao carregar o DOM
-window.addEventListener('DOMContentLoaded', () => {
-  App.init();
-});
-
-// Aliases globais para compatibilidade total com marcação HTML
 window.App = App;
-window.switchTab = App.switchTab;
-window.selecionarEventoAtivo = App.setActiveEvent;
-window.selecionarEAbrirEvento = App.selectAndOpenEvent;
-window.atualizarBannerEvento = App.updateBanner;
-window.atualizarSelectoresEventos = App.updateEventSelectors;
-window.recarregarRefeicoes = App.reloadMeals;
-window.exportarRelatorioPDF = App.exportActiveEventPDF;
-window.exportarPDFDoEvento = App.exportEventPDF;
 
-// Alias para compatibilidade com event handlers que acessam currentActiveEvent
-Object.defineProperty(window, 'currentActiveEvent', {
-  get: () => App.getState().activeEvent,
-  set: (val) => { App.getState().activeEvent = val; }
-});
-Object.defineProperty(window, 'eventsList', {
-  get: () => App.getState().events,
-  set: (val) => { App.getState().events = val; }
-});
-Object.defineProperty(window, 'mealsList', {
-  get: () => App.getState().meals,
-  set: (val) => { App.getState().meals = val; }
-});
+window.addEventListener('DOMContentLoaded', App.init);
+
+// PWA: abre sem internet e pode ser instalado no celular
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(err => console.warn('App: service worker indisponível:', err));
+  });
+}

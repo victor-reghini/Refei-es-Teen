@@ -6,6 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Controle de Refeições • TeenStreet</title>
 
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Refeições">
+
   <!-- Google Fonts: Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,10 +20,11 @@
     rel="stylesheet">
 
   <!-- Estilos Globais e Design System -->
-  <link rel="stylesheet" href="css/styles.css?v=20260913_6">
+  <link rel="stylesheet" href="css/styles.css?v=20261227_1">
 
   <!-- Firebase SDKs (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
 
@@ -25,15 +33,49 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Módulos da Aplicação (Clean Architecture & SOLID) -->
-  <script src="js/ui-utils.js?v=20260913_6"></script>
-  <script src="js/firebase-service.js?v=20260913_6"></script>
-  <script src="js/pdf-service.js?v=20260913_6"></script>
-  <script src="js/events-controller.js?v=20260913_6"></script>
-  <script src="js/meals-controller.js?v=20260913_6"></script>
-  <script src="js/app.js?v=20260913_6"></script>
+  <script src="js/ui-utils.js?v=20261227_1"></script>
+  <script src="js/firebase-service.js?v=20261227_1"></script>
+  <script src="js/sync-service.js?v=20261227_1"></script>
+  <script src="js/auth-service.js?v=20261227_1"></script>
+  <script src="js/cardapio-service.js?v=20261227_1"></script>
+  <script src="js/ia-service.js?v=20261227_1"></script>
+  <script src="js/pdf-service.js?v=20261227_1"></script>
+  <script src="js/events-controller.js?v=20261227_1"></script>
+  <script src="js/meals-controller.js?v=20261227_1"></script>
+  <script src="js/access-controller.js?v=20261227_1"></script>
+  <script src="js/app.js?v=20261227_1"></script>
 </head>
 
 <body>
+
+  <!-- TELA DE ACESSO (visível até o login ser autorizado) -->
+  <section class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-icon auth-icon">🍽️</div>
+      <h1>Refeições Teen</h1>
+
+      <div class="auth-state" data-auth-state="loading">
+        <p>Carregando...</p>
+      </div>
+
+      <div class="auth-state" data-auth-state="login" hidden>
+        <p>Entre com sua conta Google para acessar os registros de refeições.</p>
+        <button class="btn btn-primary btn-full" id="btn-google-login" onclick="AuthService.signIn()">Entrar com Google</button>
+        <p class="auth-error" id="auth-login-error" role="alert"></p>
+      </div>
+
+      <div class="auth-state" data-auth-state="denied" hidden>
+        <p><strong id="auth-denied-email"></strong> ainda não tem acesso. Peça a liberação ao responsável pelo evento.</p>
+        <button class="btn btn-primary btn-full" onclick="window.location.reload()">Verificar de novo</button>
+        <button class="btn btn-secondary btn-full" onclick="AuthService.signOut()">Usar outra conta</button>
+      </div>
+
+      <div class="auth-state" data-auth-state="error" hidden>
+        <p id="auth-error-message" role="alert"></p>
+        <button class="btn btn-primary btn-full" onclick="window.location.reload()">Tentar de novo</button>
+      </div>
+    </div>
+  </section>
 
   <!-- TOP NAVBAR -->
   <header class="navbar">
@@ -43,6 +85,10 @@
           <div class="brand-icon">🍽️</div>
           <span>Refeições Teen</span>
         </a>
+        <div class="nav-user">
+          <span class="nav-user-name" id="nav-user-name"></span>
+          <button class="btn btn-secondary btn-sm" onclick="AuthService.signOut()">Sair</button>
+        </div>
       </div>
 
       <!-- TABS -->
@@ -53,8 +99,12 @@
         <button class="tab-btn" id="tab-btn-events" onclick="App.switchTab('events')">
           <span>📅</span> Eventos
         </button>
+        <button class="tab-btn admin-only" id="tab-btn-access" onclick="App.switchTab('access')">
+          <span>👥</span> Acessos
+        </button>
       </nav>
     </div>
+    <div class="sync-indicator" id="sync-indicator" role="status" hidden></div>
   </header>
 
   <!-- MAIN CONTAINER -->
@@ -80,13 +130,17 @@
           <option value="">Carregando eventos...</option>
         </select>
 
-        <div class="event-banner-actions">
-          <button class="btn btn-secondary btn-sm" onclick="EventsController.openEditModal(App.getState().activeEvent)">
+        <div class="event-banner-actions" id="banner-event-actions" hidden>
+          <button class="btn btn-secondary btn-sm" onclick="EventsController.openEditModal(App.getState().activeEvent.id)">
             <span>✏️</span> Editar Evento
           </button>
-          <button class="btn btn-secondary btn-sm" onclick="App.exportActiveEventPDF()">
+          <button class="btn btn-secondary btn-sm" onclick="App.exportEventPDF()">
             <span>📄</span> Exportar PDF
           </button>
+          <button class="btn btn-secondary btn-sm btn-import" onclick="document.getElementById('cardapio-input').click()">
+            <span>📥</span> Importar Cardápio (PDF)
+          </button>
+          <input type="file" id="cardapio-input" accept="application/pdf,.pdf" hidden onchange="CardapioService.handleImport(event)">
         </div>
       </div>
 
@@ -125,8 +179,8 @@
       <!-- Filters Card -->
       <div class="filter-card">
         <div class="filter-row">
-          <input type="date" id="filter-date" onchange="MealsController.applyFilters(App.getState().meals)" title="Filtrar por data">
-          <select id="filter-meal-type" onchange="MealsController.applyFilters(App.getState().meals)">
+          <input type="date" id="filter-date" onchange="MealsController.refresh()" title="Filtrar por data">
+          <select id="filter-meal-type" onchange="MealsController.refresh()">
             <option value="">Todas as refeições</option>
             <option value="Café">☕ Café da Manhã</option>
             <option value="Almoço">🍲 Almoço</option>
@@ -136,8 +190,8 @@
           </select>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <button class="btn btn-secondary btn-sm" onclick="MealsController.clearFilters(App.getState().meals)">Limpar Filtros</button>
-          <button class="btn btn-primary btn-sm" onclick="MealsController.openNewModal(App.getState().activeEvent)">➕ Nova Refeição</button>
+          <button class="btn btn-secondary btn-sm" onclick="MealsController.clearFilters()">Limpar Filtros</button>
+          <button class="btn btn-primary btn-sm" onclick="MealsController.openNewModal()">➕ Nova Refeição</button>
         </div>
       </div>
 
@@ -162,14 +216,29 @@
       </div>
     </section>
 
+    <!-- VIEW: ACESSOS (só admin) -->
+    <section id="view-access" class="view-section">
+      <h2 style="font-size:1.15rem;font-weight:800;">Acessos</h2>
+      <p class="access-help">Só entra quem estiver nesta lista, com a conta Google do e-mail cadastrado. Quem for bloqueado perde o acesso na hora.</p>
+
+      <form class="access-form" onsubmit="AccessController.handleAdd(event)">
+        <input type="email" id="access-email" placeholder="email@gmail.com" aria-label="E-mail da conta Google" autocomplete="off" required>
+        <button type="submit" class="btn btn-primary">Autorizar</button>
+      </form>
+
+      <div id="access-list">
+        <!-- Renderizado dinamicamente -->
+      </div>
+    </section>
+
   </main>
 
   <!-- MOBILE BOTTOM STICKY BAR -->
   <div class="mobile-bottom-bar">
-    <button class="btn btn-secondary" style="flex:1;" onclick="App.exportActiveEventPDF()">
+    <button class="btn btn-secondary" style="flex:1;" onclick="App.exportEventPDF()">
       <span>📄</span> PDF
     </button>
-    <button class="btn btn-primary" style="flex:2;" onclick="MealsController.openNewModal(App.getState().activeEvent)">
+    <button class="btn btn-primary" style="flex:2;" onclick="MealsController.openNewModal()">
       <span>➕</span> Nova Refeição
     </button>
   </div>
@@ -182,13 +251,13 @@
         <button class="modal-close-btn" onclick="UIUtils.closeModal('modal-meal')">&times;</button>
       </div>
 
-      <form id="meal-form" onsubmit="MealsController.handleSave(event, () => App.reloadMeals())" style="overflow-y: scroll;">
+      <form id="meal-form" onsubmit="MealsController.handleSave(event)" style="overflow-y: scroll;">
         <div class="modal-body">
           <input type="hidden" id="meal-id">
 
           <div class="form-group">
             <label for="meal-event-id">Evento</label>
-            <select id="meal-event-id" required>
+            <select id="meal-event-id" onchange="MealsController.handleSlotChange()" required>
               <!-- Preenchido dinamicamente -->
             </select>
           </div>
@@ -196,11 +265,11 @@
           <div class="form-row">
             <div class="form-group">
               <label for="meal-date">Data</label>
-              <input type="date" id="meal-date" required>
+              <input type="date" id="meal-date" onchange="MealsController.handleSlotChange()" required>
             </div>
             <div class="form-group">
               <label for="meal-type">Tipo de Refeição</label>
-              <select id="meal-type" required>
+              <select id="meal-type" onchange="MealsController.handleSlotChange()" required>
                 <option value="Café">☕ Café da Manhã</option>
                 <option value="Almoço">🍲 Almoço</option>
                 <option value="Lanche">🥪 Lanche da Tarde</option>
@@ -239,6 +308,10 @@
             <textarea id="meal-notes" rows="2" placeholder="Anotações sobre a refeição, reposição..."></textarea>
           </div>
 
+          <div id="meal-cardapio-preview">
+            <!-- Cardápio previsto para a data e refeição escolhidas -->
+          </div>
+
           <!-- UPLOAD DE FOTOS (CÂMERA OU GALERIA) -->
           <div class="form-group">
             <label>Fotos da Refeição (1 ou mais)</label>
@@ -272,6 +345,13 @@
             </div>
           </div>
 
+          <!-- CONFERÊNCIA DO CARDÁPIO POR IA -->
+          <div class="form-group" id="meal-ia-box" hidden>
+            <button type="button" class="btn btn-secondary" id="btn-compare-ia" onclick="MealsController.handleCompare()">🤖 Conferir com IA</button>
+            <span class="ia-hint" id="meal-ia-hint"></span>
+            <div id="meal-ia-result" role="status"></div>
+          </div>
+
         </div>
 
         <div class="modal-footer">
@@ -292,7 +372,7 @@
         <button class="modal-close-btn" onclick="UIUtils.closeModal('modal-event')">&times;</button>
       </div>
 
-      <form id="event-form" onsubmit="EventsController.handleSave(event, () => App.refreshEvents())">
+      <form id="event-form" onsubmit="EventsController.handleSave(event)">
         <div class="modal-body">
           <input type="hidden" id="event-id">
 
