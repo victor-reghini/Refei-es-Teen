@@ -28,7 +28,7 @@ const App = (() => {
   async function init() {
     try {
       FirebaseService.init();
-      await loadInitialData();
+      AuthService.init(loadInitialData);
     } catch (err) {
       console.error('App: erro durante a inicialização:', err);
       UIUtils.showToast('Erro ao inicializar o aplicativo.', 'error');
@@ -42,8 +42,8 @@ const App = (() => {
     try {
       state.events = await FirebaseService.getEvents();
 
-      // Se nenhum evento existir, cria um evento padrão automaticamente
-      if (state.events.length === 0) {
+      // Se nenhum evento existir, cria um evento padrão automaticamente (só admin pode criar eventos)
+      if (state.events.length === 0 && AuthService.isAdmin()) {
         const defaultEvent = await FirebaseService.createEvent({
           nome: 'TeenStreet Brasil 2026',
           local: 'Maringá - PR',
@@ -55,7 +55,7 @@ const App = (() => {
         state.events = [defaultEvent];
       }
 
-      state.activeEvent = state.events.find(e => e.ativo) || state.events[0];
+      state.activeEvent = state.events.find(e => e.ativo) || state.events[0] || null;
 
       updateEventSelectors();
       updateBanner();
@@ -94,8 +94,11 @@ const App = (() => {
    * Atualiza as informações do banner do evento ativo
    */
   function updateBanner() {
-    if (!state.activeEvent) return;
     const nameEl = document.getElementById('banner-event-name');
+    if (!state.activeEvent) {
+      if (nameEl) nameEl.textContent = 'Nenhum evento cadastrado';
+      return;
+    }
     const datesEl = document.getElementById('banner-event-dates');
     const locEl = document.getElementById('banner-event-location');
     const badgeEl = document.getElementById('banner-event-badge');

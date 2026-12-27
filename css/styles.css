@@ -111,6 +111,85 @@ body {
   gap: 8px;
 }
 
+.nav-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nav-user-name {
+  font-size: 0.8rem;
+  color: var(--slate-500);
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* CONTROLE DE ACESSO */
+body:not(.is-authorized) .navbar,
+body:not(.is-authorized) .app-main,
+body:not(.is-authorized) .mobile-bottom-bar,
+body:not(.is-authorized) .modal-overlay,
+body.is-authorized .auth-screen,
+body:not(.is-admin) .admin-only {
+  display: none;
+}
+
+.auth-screen {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.auth-card {
+  background: white;
+  width: 100%;
+  max-width: 380px;
+  padding: 32px 24px;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+
+.auth-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  font-size: 1.7rem;
+  border-radius: var(--radius-lg);
+}
+
+.auth-card h1 {
+  font-size: 1.3rem;
+  color: var(--slate-900);
+  margin-bottom: 8px;
+}
+
+.auth-state:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-state p {
+  color: var(--slate-600);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.auth-state .auth-error {
+  color: var(--danger-text);
+}
+
+.auth-error:empty {
+  display: none;
+}
+
 /* TABS */
 .nav-tabs {
   display: grid;

@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Regras do Storage (fotos) - Refeições Teen
+// Usa a mesma lista de acesso do Firestore: ver a coleção "usuarios" em firestore.rules
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function ehEquipe() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && firestore.get(/databases/(default)/documents/usuarios/$(request.auth.token.email.lower())).data.papel in ['admin', 'editor'];
+    }
+
+    match /eventos/{eventoId}/refeicoes/{arquivo} {
+      allow get: if ehEquipe();
+      // No Storage, "create" também vale para sobrescrever; resource == null impede isso
+      allow create: if ehEquipe()
+        && resource == null
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    // Listar, sobrescrever e excluir fotos ficam bloqueados: o app não usa.
+  }
+}

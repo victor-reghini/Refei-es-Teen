@@ -13,10 +13,11 @@
     rel="stylesheet">
 
   <!-- Estilos Globais e Design System -->
-  <link rel="stylesheet" href="css/styles.css?v=20260913_6">
+  <link rel="stylesheet" href="css/styles.css?v=20261227_1">
 
   <!-- Firebase SDKs (Compat v10) -->
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-storage-compat.js"></script>
 
@@ -25,15 +26,45 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Módulos da Aplicação (Clean Architecture & SOLID) -->
-  <script src="js/ui-utils.js?v=20260913_6"></script>
-  <script src="js/firebase-service.js?v=20260913_6"></script>
-  <script src="js/pdf-service.js?v=20260913_6"></script>
-  <script src="js/events-controller.js?v=20260913_6"></script>
-  <script src="js/meals-controller.js?v=20260913_6"></script>
-  <script src="js/app.js?v=20260913_6"></script>
+  <script src="js/ui-utils.js?v=20261227_1"></script>
+  <script src="js/firebase-service.js?v=20261227_1"></script>
+  <script src="js/auth-service.js?v=20261227_1"></script>
+  <script src="js/pdf-service.js?v=20261227_1"></script>
+  <script src="js/events-controller.js?v=20261227_1"></script>
+  <script src="js/meals-controller.js?v=20261227_1"></script>
+  <script src="js/app.js?v=20261227_1"></script>
 </head>
 
 <body>
+
+  <!-- TELA DE ACESSO (visível até o login ser autorizado) -->
+  <section class="auth-screen">
+    <div class="auth-card">
+      <div class="brand-icon auth-icon">🍽️</div>
+      <h1>Refeições Teen</h1>
+
+      <div class="auth-state" data-auth-state="loading">
+        <p>Carregando...</p>
+      </div>
+
+      <div class="auth-state" data-auth-state="login" hidden>
+        <p>Entre com sua conta Google para acessar os registros de refeições.</p>
+        <button class="btn btn-primary btn-full" id="btn-google-login" onclick="AuthService.signIn()">Entrar com Google</button>
+        <p class="auth-error" id="auth-login-error" role="alert"></p>
+      </div>
+
+      <div class="auth-state" data-auth-state="denied" hidden>
+        <p><strong id="auth-denied-email"></strong> ainda não tem acesso. Peça a liberação ao responsável pelo evento.</p>
+        <button class="btn btn-primary btn-full" onclick="window.location.reload()">Verificar de novo</button>
+        <button class="btn btn-secondary btn-full" onclick="AuthService.signOut()">Usar outra conta</button>
+      </div>
+
+      <div class="auth-state" data-auth-state="error" hidden>
+        <p id="auth-error-message" role="alert"></p>
+        <button class="btn btn-primary btn-full" onclick="window.location.reload()">Tentar de novo</button>
+      </div>
+    </div>
+  </section>
 
   <!-- TOP NAVBAR -->
   <header class="navbar">
@@ -43,6 +74,10 @@
           <div class="brand-icon">🍽️</div>
           <span>Refeições Teen</span>
         </a>
+        <div class="nav-user">
+          <span class="nav-user-name" id="nav-user-name"></span>
+          <button class="btn btn-secondary btn-sm" onclick="AuthService.signOut()">Sair</button>
+        </div>
       </div>
 
       <!-- TABS -->
@@ -81,7 +116,7 @@
         </select>
 
         <div class="event-banner-actions">
-          <button class="btn btn-secondary btn-sm" onclick="EventsController.openEditModal(App.getState().activeEvent)">
+          <button class="btn btn-secondary btn-sm admin-only" onclick="EventsController.openEditModal(App.getState().activeEvent)">
             <span>✏️</span> Editar Evento
           </button>
           <button class="btn btn-secondary btn-sm" onclick="App.exportActiveEventPDF()">
@@ -151,7 +186,7 @@
     <section id="view-events" class="view-section">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
         <h2 style="font-size:1.15rem;font-weight:800;">Gestão de Eventos</h2>
-        <button class="btn btn-primary btn-sm" onclick="EventsController.openNewModal()">
+        <button class="btn btn-primary btn-sm admin-only" onclick="EventsController.openNewModal()">
           <span>➕</span> Novo Evento
         </button>
       </div>

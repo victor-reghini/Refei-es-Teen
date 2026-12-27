@@ -269,6 +269,34 @@ const FirebaseService = (() => {
     }
   }
 
+  /**
+   * Remove os dados do app guardados neste aparelho
+   */
+  function clearLocalData() {
+    localStorage.removeItem(LOCAL_EVENTS_KEY);
+    localStorage.removeItem(LOCAL_MEALS_KEY);
+  }
+
+  // ==========================================
+  // CONTROLE DE ACESSO
+  // ==========================================
+
+  /**
+   * Busca o papel do usuário na lista de acesso (coleção "usuarios")
+   * @param {string} email
+   * @returns {Promise<'admin'|'editor'|null>} null quando não tem acesso
+   */
+  async function getUserRole(email) {
+    try {
+      const doc = await db.collection('usuarios').doc(email.toLowerCase()).get();
+      const papel = doc.exists ? doc.data().papel : null;
+      return ['admin', 'editor'].includes(papel) ? papel : null;
+    } catch (err) {
+      if (err.code === 'permission-denied') return null;
+      throw err;
+    }
+  }
+
   // ==========================================
   // OPERAÇÕES DE EVENTOS (CRUD)
   // ==========================================
@@ -514,6 +542,8 @@ const FirebaseService = (() => {
     compressImage,
     uploadPhoto,
     sanitize: sanitizeForFirestore,
+    clearLocalData,
+    getUserRole,
     getEvents,
     createEvent,
     updateEvent,

@@ -103,7 +103,7 @@ const MealsController = (() => {
                 <button class="btn btn-secondary btn-sm" onclick='MealsController.openEditModal(${mealJsonEscaped})' title="Editar">
                   ✏️
                 </button>
-                <button class="btn btn-danger btn-sm" onclick="MealsController.handleDelete('${meal.id}')" title="Excluir">
+                <button class="btn btn-danger btn-sm admin-only" onclick="MealsController.handleDelete('${meal.id}', () => App.reloadMeals())" title="Excluir">
                   🗑️
                 </button>
               </div>

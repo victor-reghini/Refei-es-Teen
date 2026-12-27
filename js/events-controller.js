@@ -21,8 +21,8 @@ const EventsController = (() => {
         <div class="empty-state">
           <div class="empty-state-icon">📅</div>
           <h4>Nenhum evento criado</h4>
-          <p>Crie um novo evento para começar a registrar refeições.</p>
-          <button class="btn btn-primary" onclick="EventsController.openNewModal()">➕ Criar Evento</button>
+          <p>É preciso ter um evento para registrar refeições.</p>
+          <button class="btn btn-primary admin-only" onclick="EventsController.openNewModal()">➕ Criar Evento</button>
         </div>
       `;
       return;
@@ -57,10 +57,10 @@ const EventsController = (() => {
             <button class="btn btn-secondary btn-sm" onclick='App.exportEventPDF(${eventJsonEscaped})' title="Exportar PDF">
               📄 PDF
             </button>
-            <button class="btn btn-secondary btn-sm" onclick='EventsController.openEditModal(${eventJsonEscaped})' title="Editar">
+            <button class="btn btn-secondary btn-sm admin-only" onclick='EventsController.openEditModal(${eventJsonEscaped})' title="Editar">
               ✏️
             </button>
-            <button class="btn btn-danger btn-sm" onclick="EventsController.handleDelete('${event.id}')" title="Excluir">
+            <button class="btn btn-danger btn-sm admin-only" onclick="EventsController.handleDelete('${event.id}', () => App.refreshEvents())" title="Excluir">
               🗑️
             </button>
           </div>

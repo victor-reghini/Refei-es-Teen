@@ -1,0 +1,80 @@
+rules_version = '2';
+
+// Regras do Firestore - Refeições Teen
+//
+// Só entra quem tem um documento em "usuarios", criado no console do Firebase:
+//   ID do documento: e-mail da conta Google, todo em minúsculas
+//   Campo "papel" (string): "admin" ou "editor"
+//
+//   editor: vê tudo, registra e edita refeições
+//   admin:  faz tudo isso e também exclui refeições e gerencia eventos
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // email_verified impede que alguém crie uma conta com o e-mail de outra pessoa
+    function identificado() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function email() {
+      return request.auth.token.email.lower();
+    }
+
+    function papel() {
+      return get(/databases/$(database)/documents/usuarios/$(email())).data.papel;
+    }
+
+    function ehEquipe() {
+      return identificado() && papel() in ['admin', 'editor'];
+    }
+
+    function ehAdmin() {
+      return identificado() && papel() == 'admin';
+    }
+
+    function dataValida(valor) {
+      return valor is string && valor.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function eventoValido(e) {
+      return e.nome is string && e.nome.size() > 0 && e.nome.size() <= 200
+        && e.local is string && e.local.size() <= 200
+        && e.descricao is string && e.descricao.size() <= 5000
+        && dataValida(e.dataInicio)
+        && dataValida(e.dataFim)
+        && e.ativo is bool;
+    }
+
+    function refeicaoValida(r) {
+      return r.eventoId is string && r.eventoId.size() > 0
+        && dataValida(r.data)
+        && r.refeicao is string && r.refeicao.size() > 0 && r.refeicao.size() <= 40
+        && r.contagemRefeitorio is number && r.contagemRefeitorio >= 0
+        && r.contagemGastronomia is number && r.contagemGastronomia >= 0
+        && r.totalContratado is number && r.totalContratado >= 0
+        && r.cardapioOk is bool
+        && r.anotacoes is string && r.anotacoes.size() <= 5000
+        && r.fotos is list;
+    }
+
+    // Cada pessoa lê apenas o próprio cadastro. Ninguém altera acessos pelo app.
+    match /usuarios/{usuarioId} {
+      allow get: if identificado() && usuarioId == email();
+    }
+
+    match /eventos/{eventoId} {
+      allow read: if ehEquipe();
+      allow create, update: if ehAdmin() && eventoValido(request.resource.data);
+      allow delete: if ehAdmin();
+    }
+
+    match /refeicoes/{refeicaoId} {
+      allow read: if ehEquipe();
+      allow create, update: if ehEquipe() && refeicaoValida(request.resource.data);
+      allow delete: if ehAdmin();
+    }
+
+    // Qualquer outro caminho fica bloqueado por padrão.
+  }
+}
