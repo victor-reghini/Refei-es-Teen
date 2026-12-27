@@ -430,7 +430,7 @@ const MealsController = (() => {
     const cardapio = getFormCardapio();
     document.getElementById('btn-compare-ia').disabled = !cardapio || pendingPhotos.length === 0;
     document.getElementById('meal-ia-hint').textContent = cardapio
-      ? 'Compara as fotos com o cardápio previsto e sugere OK ou Divergente.'
+      ? 'Compara as fotos com o cardápio previsto e sugere OK ou Divergente. As fotos são enviadas ao Google: mostre só a comida, sem rostos nem crachás.'
       : 'Disponível quando houver um cardápio importado para esta data e refeição.';
   }
 
@@ -455,9 +455,7 @@ const MealsController = (() => {
       renderComparison();
     } catch (err) {
       console.error('MealsController: erro na conferência por IA:', err);
-      // Sem texto da função (fora do ar, tempo esgotado), a mensagem é só o próprio código
-      const fromServer = err.code && err.code !== `functions/${err.message.toLowerCase()}`;
-      UIUtils.showToast(fromServer ? err.message : 'A IA não respondeu. Tente de novo ou confira visualmente.', 'error');
+      UIUtils.showToast(err.fromServer ? err.message : 'A IA não respondeu. Tente de novo ou confira visualmente.', 'error');
     } finally {
       btn.textContent = '🤖 Conferir com IA';
       updateCompareButton();
@@ -479,7 +477,7 @@ const MealsController = (() => {
   };
 
   function renderComparison() {
-    const { veredito, presentes, ausentes, naoVisiveis, extras } = comparison;
+    const { veredito, presentes, ausentes, naoVisiveis, extras, fotosUsadas, fotosTotal } = comparison;
     const { css, title } = VERDICTS[veredito];
     const line = (label, items) => (items.length > 0
       ? `<li><strong>${label}:</strong> ${UIUtils.escapeHtml(items.join(', '))}</li>` : '');
@@ -492,6 +490,7 @@ const MealsController = (() => {
           ${line('A mais (não conta como divergência)', extras)}
           ${line('Não dá para ver nas fotos', naoVisiveis)}
           ${line('Encontrado', presentes)}
+          ${fotosUsadas < fotosTotal ? line('Fotos conferidas', [`${fotosUsadas} de ${fotosTotal}`]) : ''}
         </ul>
         ${veredito === 'inconclusivo' ? '' : '<button type="button" class="btn btn-secondary btn-sm" onclick="MealsController.applyComparison()">Usar sugestão</button>'}
       </div>

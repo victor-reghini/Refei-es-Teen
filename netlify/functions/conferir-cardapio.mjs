@@ -1,34 +1,26 @@
 /**
- * Função conferirCardapio
+ * Função conferir-cardapio (Netlify)
  * Compara as fotos da refeição com o cardápio previsto usando o Gemini.
  *
  * Roda no servidor para a chave do Gemini nunca chegar ao navegador. Só atende quem
  * está logado e tem acesso liberado em "usuarios", como nas regras do Firestore.
  *
- * Publicação:
- *   npx -y firebase-tools@latest functions:secrets:set GEMINI_API_KEY
- *   npx -y firebase-tools@latest deploy --only functions
+ * A chave fica na variável de ambiente GEMINI_API_KEY do site no Netlify.
  */
 
-import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-import * as logger from 'firebase-functions/logger';
-import { defineSecret } from 'firebase-functions/params';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+export const config = { path: '/api/conferir-cardapio', method: 'POST' };
 
-initializeApp();
-
-const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+const USERS_URL = 'https://firestore.googleapis.com/v1/projects/refeicoes-teen/databases/(default)/documents/usuarios';
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 // O modelo leve foi bem nos testes com fotos reais e responde em cerca de 2 segundos.
 // O segundo só é usado quando o primeiro falha ou está sobrecarregado.
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-const MODEL_TIMEOUT_MS = 40_000;
+const MODEL_TIMEOUT_MS = 25_000; // Dois modelos cabem no limite de 60 s da função
 
 const MAX_ITEMS = 100;
 const MAX_ITEM_LENGTH = 300;
 const MAX_PHOTOS = 8;
-const MAX_PHOTO_LENGTH = 3_000_000; // Em base64, cerca de 2 MB de foto
 
 const PROMPT = `Você confere se a comida servida em um acampamento corresponde ao cardápio previsto.
 As fotos são da mesma refeição e se completam: um item visível em qualquer uma delas conta.
@@ -76,33 +68,54 @@ const RESPONSE_SCHEMA = {
   propertyOrdering: ['vistos', 'itens', 'extras']
 };
 
-export const conferirCardapio = onCall(
-  {
-    region: 'southamerica-east1',
-    secrets: [GEMINI_API_KEY],
-    timeoutSeconds: 90,
-    memory: '512MiB',
-    maxInstances: 3
-  },
-  async request => {
-    await requireTeamMember(request.auth);
-    const { itens, fotos } = readInput(request.data);
-    return compareWithGemini(itens, fotos);
+/** Erro com mensagem para mostrar ao usuário */
+class UserError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
-);
+}
+
+export default async request => {
+  try {
+    await requireTeamMember(request.headers.get('authorization'));
+    const { itens, fotos } = readInput(await request.json().catch(() => null));
+    return Response.json(await compareWithGemini(itens, fotos));
+  } catch (err) {
+    if (err instanceof UserError) return Response.json({ error: err.message }, { status: err.status });
+    console.error('Erro inesperado na conferência por IA:', err);
+    return Response.json({ error: 'A IA não respondeu. Tente de novo ou confira visualmente.' }, { status: 500 });
+  }
+};
 
 /**
- * Mesma regra do firestore.rules: e-mail verificado, papel válido e sem bloqueio
+ * Lê o cadastro da pessoa no Firestore com o login dela. É o Firestore que valida o
+ * login e aplica as regras (e-mail verificado e só o próprio cadastro), então a função
+ * não precisa de credencial de administrador.
  */
-async function requireTeamMember(auth) {
-  if (!auth) throw new HttpsError('unauthenticated', 'Entre com sua conta para usar a IA.');
+async function requireTeamMember(authorization) {
+  const email = readEmail(authorization);
+  if (!email) throw new UserError(401, 'Entre com sua conta para usar a IA.');
 
-  const { email, email_verified: verified } = auth.token;
-  const user = email && verified
-    ? (await getFirestore().doc(`usuarios/${email.toLowerCase()}`).get()).data()
-    : null;
-  if (!user || !['admin', 'editor'].includes(user.papel) || user.bloqueado) {
-    throw new HttpsError('permission-denied', 'Sua conta não tem acesso à conferência por IA.');
+  const response = await fetch(`${USERS_URL}/${encodeURIComponent(email.toLowerCase())}`, {
+    headers: { Authorization: authorization },
+    signal: AbortSignal.timeout(8_000)
+  });
+  if (response.status === 401) throw new UserError(401, 'Sua sessão expirou. Entre de novo para usar a IA.');
+  if (response.status >= 500) throw new Error(`Firestore respondeu ${response.status}`);
+
+  const { fields } = response.ok ? await response.json() : {};
+  const allowed = ['admin', 'editor'].includes(fields?.papel?.stringValue) && !fields.bloqueado?.booleanValue;
+  if (!allowed) throw new UserError(403, 'Sua conta não tem acesso à conferência por IA.');
+}
+
+/** E-mail dentro do token de login. Só serve para montar o endereço: quem valida é o Firestore */
+function readEmail(authorization) {
+  try {
+    const payload = authorization.replace(/^Bearer /, '').split('.')[1];
+    return JSON.parse(Buffer.from(payload, 'base64url')).email;
+  } catch {
+    return null;
   }
 }
 
@@ -110,16 +123,18 @@ function readInput(data) {
   const { itens, fotos } = data || {};
   const validItems = Array.isArray(itens) && itens.length > 0 && itens.length <= MAX_ITEMS
     && itens.every(item => typeof item === 'string' && item.length <= MAX_ITEM_LENGTH);
-  if (!validItems) throw new HttpsError('invalid-argument', 'Cardápio inválido para a conferência.');
+  if (!validItems) throw new UserError(400, 'Cardápio inválido para a conferência.');
 
   const validPhotos = Array.isArray(fotos) && fotos.length > 0 && fotos.length <= MAX_PHOTOS
-    && fotos.every(foto => typeof foto === 'string' && foto.length > 0 && foto.length <= MAX_PHOTO_LENGTH);
-  if (!validPhotos) throw new HttpsError('invalid-argument', `Envie de 1 a ${MAX_PHOTOS} fotos de até 2 MB.`);
+    && fotos.every(foto => typeof foto === 'string' && foto.length > 0);
+  if (!validPhotos) throw new UserError(400, `Envie de 1 a ${MAX_PHOTOS} fotos.`);
 
   return { itens, fotos };
 }
 
 async function compareWithGemini(itens, fotos) {
+  if (!process.env.GEMINI_API_KEY) throw new UserError(503, 'A IA ainda não foi ativada: falta a chave do Gemini no Netlify.');
+
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: PROMPT }] },
     contents: [{
@@ -136,17 +151,17 @@ async function compareWithGemini(itens, fotos) {
     try {
       return await callGemini(model, body);
     } catch (err) {
-      logger.error('Falha na conferência por IA', { model, error: err.message });
+      console.error(`Falha na conferência por IA (${model}):`, err.message);
     }
   }
-  throw new HttpsError('unavailable', 'A IA não conseguiu conferir agora. Tente de novo ou confira visualmente.');
+  throw new UserError(503, 'A IA não conseguiu conferir agora. Tente de novo ou confira visualmente.');
 }
 
 async function callGemini(model, body) {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const response = await fetch(`${GEMINI_URL}/${model}:generateContent`, {
     method: 'POST',
     // A chave vai no cabeçalho, e não na URL, para não aparecer em logs
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY.value().trim() },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY.trim() },
     body,
     signal: AbortSignal.timeout(MODEL_TIMEOUT_MS)
   });
