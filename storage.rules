@@ -7,15 +7,16 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     function ehEquipe() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && firestore.get(/databases/(default)/documents/usuarios/$(request.auth.token.email.lower())).data.papel in ['admin', 'editor'];
+      let cadastro = firestore.get(/databases/(default)/documents/usuarios/$(request.auth.token.email.lower())).data;
+      return request.auth.token.email_verified == true
+        && cadastro.papel in ['admin', 'editor']
+        && cadastro.get('bloqueado', false) == false;
     }
 
     match /eventos/{eventoId}/refeicoes/{arquivo} {
-      allow get: if ehEquipe();
+      allow get: if request.auth != null && ehEquipe();
       // No Storage, "create" também vale para sobrescrever; resource == null impede isso
-      allow create: if ehEquipe()
+      allow create: if request.auth != null && ehEquipe()
         && resource == null
         && request.resource.contentType == 'image/jpeg'
         && request.resource.size < 5 * 1024 * 1024;

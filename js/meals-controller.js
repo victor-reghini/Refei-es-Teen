@@ -1,154 +1,243 @@
 /**
  * meals-controller.js
  * Módulo de Controle e Renderização de Refeições
- * Responsabilidade: Gerenciar a interface de refeições, agrupamento cronológico por dia,
- * indicadores (KPIs), filtros, seleção e compressão de fotos e operações de CRUD.
+ * Responsabilidade: Gerenciar a interface de refeições registradas e previstas, agrupamento
+ * cronológico por dia, indicadores (KPIs), filtros, fotos, conferência do cardápio e CRUD.
  */
 
 const MealsController = (() => {
   'use strict';
 
+  // Fotos no formulário: { saved: <foto do registro> } ou { fresh: <retorno de preparePhoto> }
   let pendingPhotos = [];
+  // Registro como estava ao abrir a edição; null em uma nova refeição
+  let editingMeal = null;
+  // Último valor de "Total Contratado" preenchido a partir do cardápio previsto
+  let suggestedContracted = '';
+
+  const MAX_PHOTOS = 15;
+
+  // ==========================================
+  // CARDÁPIO PREVISTO
+  // ==========================================
+
+  function slotKey(item) {
+    const order = FirebaseService.getMealOrder(item.refeicao);
+    return `${item.data}|${order === 99 ? item.refeicao : order}`;
+  }
+
+  function findCardapio(data, refeicao) {
+    const key = slotKey({ data, refeicao });
+    return App.getState().cardapios.find(c => slotKey(c) === key) || null;
+  }
 
   /**
-   * Renderiza a lista de refeições em ordem cronológica agrupadas por data
-   * @param {Array} list - Lista de refeições (ou lista filtrada)
+   * Total contratado do registro ou, se vazio, a quantidade do cardápio previsto
    */
-  function render(list) {
-    const container = document.getElementById('meals-container');
-    if (!container) return;
+  function getContracted(meal, cardapio) {
+    return Number(meal.totalContratado) || (cardapio ? cardapio.quantidade : 0);
+  }
 
-    if (!list || list.length === 0) {
+  /**
+   * Refeições prontas para o relatório, com o total contratado do cardápio
+   * @param {Array} meals
+   * @param {Array} cardapios
+   */
+  function withContracted(meals, cardapios) {
+    const bySlot = new Map(cardapios.map(c => [slotKey(c), c]));
+    return meals.map(m => ({ ...m, totalContratado: getContracted(m, bySlot.get(slotKey(m))) }));
+  }
+
+  function renderCardapioText(cardapio) {
+    return `
+      <div class="cardapio-box">
+        <div class="cardapio-title">Cardápio previsto${cardapio.horario ? ` · ${UIUtils.escapeHtml(cardapio.horario)}` : ''}</div>
+        <ul>${cardapio.itens.map(i => `<li>${UIUtils.escapeHtml(i)}</li>`).join('')}</ul>
+      </div>
+    `;
+  }
+
+  // ==========================================
+  // LISTAGEM
+  // ==========================================
+
+  /**
+   * Renderiza refeições registradas e previstas, em ordem cronológica e agrupadas por data
+   * @param {Array} meals
+   * @param {Array} cardapios
+   */
+  function render(meals, cardapios) {
+    const container = document.getElementById('meals-container');
+    const bySlot = new Map(cardapios.map(c => [slotKey(c), c]));
+    const registered = new Set(meals.map(slotKey));
+
+    const entries = [
+      ...meals.map(meal => ({ data: meal.data, refeicao: meal.refeicao, meal, cardapio: bySlot.get(slotKey(meal)) })),
+      ...cardapios.filter(c => !registered.has(slotKey(c))).map(c => ({ data: c.data, refeicao: c.refeicao, cardapio: c }))
+    ].sort((a, b) => a.data.localeCompare(b.data)
+      || FirebaseService.getMealOrder(a.refeicao) - FirebaseService.getMealOrder(b.refeicao));
+
+    if (entries.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-state-icon">🍽️</div>
           <h4>Nenhuma refeição registrada</h4>
-          <p>Nenhum registro para este evento. Toque no botão abaixo para adicionar a primeira refeição.</p>
+          <p>Nenhum registro para este evento ou filtro. Toque no botão abaixo para adicionar uma refeição.</p>
           <button class="btn btn-primary" onclick="MealsController.openNewModal()">➕ Nova Refeição</button>
         </div>
       `;
       return;
     }
 
-    const groupedByDate = {};
-    list.forEach(m => {
-      const d = m.data || 'Sem Data';
-      if (!groupedByDate[d]) groupedByDate[d] = [];
-      groupedByDate[d].push(m);
+    const byDate = new Map();
+    entries.forEach(entry => {
+      if (!byDate.has(entry.data)) byDate.set(entry.data, []);
+      byDate.get(entry.data).push(entry);
     });
 
-    let html = '';
-    const sortedDates = Object.keys(groupedByDate).sort();
-
-    sortedDates.forEach(dateKey => {
-      const weekday = UIUtils.getWeekdayBR(dateKey);
-      const mealsInDate = groupedByDate[dateKey];
-
-      html += `
+    container.innerHTML = [...byDate].map(([date, items]) => {
+      const count = items.filter(i => i.meal).length;
+      return `
         <div class="date-group">
           <div class="date-header">
             <span>📅</span>
-            <h3>${weekday ? weekday + ', ' : ''}${UIUtils.formatDateBR(dateKey)}</h3>
-            <span class="date-count">(${mealsInDate.length} refeição${mealsInDate.length > 1 ? 'ões' : ''})</span>
+            <h3>${UIUtils.getWeekdayBR(date)}, ${UIUtils.formatDateBR(date)}</h3>
+            <span class="date-count">(${count} ${count === 1 ? 'refeição' : 'refeições'})</span>
           </div>
           <div class="meals-list">
-      `;
-
-      mealsInDate.forEach(meal => {
-        const refCount = Number(meal.contagemRefeitorio) || 0;
-        const gastroCount = Number(meal.contagemGastronomia) || 0;
-        const totalServido = refCount + gastroCount;
-        const totalContratado = Number(meal.totalContratado) || 0;
-
-        let metric3Label = 'Total Servido';
-        let metric3ValueHtml = '';
-
-        if (totalContratado > 0) {
-          const pct = Math.round((totalServido / totalContratado) * 100);
-          let pctClass = 'pct-pill';
-          if (pct >= 90 && pct <= 110) pctClass = 'pct-pill pct-pill-ok';
-          else if (pct > 110) pctClass = 'pct-pill pct-pill-warn';
-          else pctClass = 'pct-pill';
-
-          metric3Label = '% Contratado';
-          metric3ValueHtml = `
-            <div style="display:flex;flex-direction:column;align-items:center;">
-              <span class="${pctClass}" title="Total Servido: ${totalServido.toLocaleString('pt-BR')} / ${totalContratado.toLocaleString('pt-BR')}">${pct}%</span>
-              <span style="font-size:0.65rem;color:var(--slate-500);margin-top:1px;">${totalServido.toLocaleString('pt-BR')} / ${totalContratado.toLocaleString('pt-BR')}</span>
-            </div>
-          `;
-        } else {
-          metric3Label = 'Total Servido';
-          metric3ValueHtml = `<span class="metric-value">${totalServido.toLocaleString('pt-BR')}</span>`;
-        }
-
-        const mealColor = UIUtils.getMealColorHex(meal.refeicao);
-        const photos = Array.isArray(meal.fotos) ? meal.fotos : [];
-        const mealJsonEscaped = JSON.stringify(meal).replace(/'/g, '&apos;');
-
-        html += `
-          <div class="meal-card" style="border-left-color: ${mealColor};">
-            <div class="meal-card-top">
-              <div class="meal-title-wrap">
-                <span class="meal-type-pill" style="background: ${mealColor}18; color: ${mealColor};">
-                  ${UIUtils.getMealIcon(meal.refeicao)} ${meal.refeicao}
-                </span>
-                
-                ${meal.cardapioOk
-                  ? `<span class="event-badge badge-active">✔ OK</span>`
-                  : `<span class="event-badge" style="background:var(--danger-bg);color:var(--danger-text);">✖ Divergente</span>`}
-              </div>
-
-              <div style="display:flex;align-items:center;gap:4px;">
-                <button class="btn btn-secondary btn-sm" onclick='MealsController.openEditModal(${mealJsonEscaped})' title="Editar">
-                  ✏️
-                </button>
-                <button class="btn btn-danger btn-sm admin-only" onclick="MealsController.handleDelete('${meal.id}', () => App.reloadMeals())" title="Excluir">
-                  🗑️
-                </button>
-              </div>
-            </div>
-
-            <div class="meal-metrics-row">
-              <div class="metric-item">
-                <span class="metric-label">Refeitório</span>
-                <span class="metric-value">${refCount.toLocaleString('pt-BR')}</span>
-              </div>
-              <div class="metric-item">
-                <span class="metric-label">Gastronomia</span>
-                <span class="metric-value">${gastroCount.toLocaleString('pt-BR')}</span>
-              </div>
-              <div class="metric-item">
-                <span class="metric-label">${metric3Label}</span>
-                ${metric3ValueHtml}
-              </div>
-            </div>
-
-            ${meal.anotacoes ? `<div class="meal-notes"><strong>Obs:</strong> ${UIUtils.escapeHtml(meal.anotacoes)}</div>` : ''}
-
-            ${photos.length > 0 ? `
-              <div>
-                <div style="font-size:0.72rem;font-weight:700;color:var(--slate-500);text-transform:uppercase;margin-bottom:4px;">
-                  Fotos (${photos.length})
-                </div>
-                <div class="photo-gallery">
-                  ${photos.map(p => `
-                    <img src="${p.url || p.dataUrl}" class="photo-thumb" alt="Foto da refeição" onclick="UIUtils.openLightbox('${p.url || p.dataUrl}')" loading="lazy">
-                  `).join('')}
-                </div>
-              </div>
-            ` : ''}
-          </div>
-        `;
-      });
-
-      html += `
+            ${items.map(i => (i.meal ? renderMealCard(i.meal, i.cardapio) : renderPlannedCard(i.cardapio))).join('')}
           </div>
         </div>
       `;
-    });
+    }).join('');
+  }
 
-    container.innerHTML = html;
+  function renderMealPill(refeicao) {
+    const color = UIUtils.getMealColorHex(refeicao);
+    return `
+      <span class="meal-type-pill" style="background: ${color}18; color: ${color};">
+        ${UIUtils.getMealIcon(refeicao)} ${UIUtils.escapeHtml(refeicao)}
+      </span>
+    `;
+  }
+
+  /**
+   * Card de uma refeição do cardápio que ainda não foi registrada
+   */
+  function renderPlannedCard(cardapio) {
+    return `
+      <div class="meal-card meal-card-planned" style="border-left-color: ${UIUtils.getMealColorHex(cardapio.refeicao)};">
+        <div class="meal-card-top">
+          <div class="meal-title-wrap">
+            ${renderMealPill(cardapio.refeicao)}
+            <span class="event-badge badge-inactive">Prevista: ${cardapio.quantidade.toLocaleString('pt-BR')}</span>
+          </div>
+          <div class="meal-card-buttons">
+            <button class="btn btn-primary btn-sm" onclick="MealsController.openFromCardapio('${cardapio.id}')">Registrar</button>
+            <button class="btn btn-secondary btn-sm" onclick="MealsController.handleDeleteCardapio('${cardapio.id}')" title="Remover do cardápio">🗑️</button>
+          </div>
+        </div>
+        ${renderCardapioText(cardapio)}
+      </div>
+    `;
+  }
+
+  function renderMealCard(meal, cardapio) {
+    const refCount = Number(meal.contagemRefeitorio) || 0;
+    const gastroCount = Number(meal.contagemGastronomia) || 0;
+    const photos = Array.isArray(meal.fotos) ? meal.fotos : [];
+    const isPending = meal.pendente || photos.some(p => !p.url);
+
+    return `
+      <div class="meal-card" style="border-left-color: ${UIUtils.getMealColorHex(meal.refeicao)};">
+        <div class="meal-card-top">
+          <div class="meal-title-wrap">
+            ${renderMealPill(meal.refeicao)}
+            ${meal.cardapioOk
+              ? '<span class="event-badge badge-active">✔ OK</span>'
+              : '<span class="event-badge badge-divergent">✖ Divergente</span>'}
+            ${isPending ? '<span class="event-badge badge-pending">⏳ Aguardando envio</span>' : ''}
+          </div>
+          <div class="meal-card-buttons">
+            <button class="btn btn-secondary btn-sm" onclick="MealsController.openEditModal('${meal.id}')" title="Editar">✏️</button>
+            <button class="btn btn-danger btn-sm" onclick="MealsController.handleDelete('${meal.id}')" title="Excluir">🗑️</button>
+          </div>
+        </div>
+
+        <div class="meal-metrics-row">
+          <div class="metric-item">
+            <span class="metric-label">Refeitório</span>
+            <span class="metric-value">${refCount.toLocaleString('pt-BR')}</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-label">Gastronomia</span>
+            <span class="metric-value">${gastroCount.toLocaleString('pt-BR')}</span>
+          </div>
+          ${renderTotalMetric(refCount + gastroCount, getContracted(meal, cardapio))}
+        </div>
+
+        ${meal.anotacoes ? `<div class="meal-notes"><strong>Obs:</strong> ${UIUtils.escapeHtml(meal.anotacoes)}</div>` : ''}
+        ${cardapio ? renderCardapioText(cardapio) : ''}
+
+        ${photos.length > 0 ? `
+          <div>
+            <div class="photos-title">Fotos (${photos.length})</div>
+            <div class="photo-gallery">
+              ${photos.map((p, i) => `
+                <img src="${p.dataUrl || p.url}" class="photo-thumb" alt="Foto da refeição" onclick="MealsController.openPhoto('${meal.id}', ${i})" loading="lazy">
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${renderAuthorship(meal)}
+      </div>
+    `;
+  }
+
+  function renderTotalMetric(served, contracted) {
+    if (contracted <= 0) {
+      return `
+        <div class="metric-item">
+          <span class="metric-label">Total Servido</span>
+          <span class="metric-value">${served.toLocaleString('pt-BR')}</span>
+        </div>
+      `;
+    }
+
+    const pct = Math.round((served / contracted) * 100);
+    let pctClass = 'pct-pill';
+    if (pct >= 90 && pct <= 110) pctClass += ' pct-pill-ok';
+    else if (pct > 110) pctClass += ' pct-pill-warn';
+    return `
+      <div class="metric-item">
+        <span class="metric-label">% Contratado</span>
+        <div style="display:flex;flex-direction:column;align-items:center;">
+          <span class="${pctClass}">${pct}%</span>
+          <span style="font-size:0.65rem;color:var(--slate-500);margin-top:1px;">${served.toLocaleString('pt-BR')} / ${contracted.toLocaleString('pt-BR')}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Quem preencheu e quem alterou por último. Registros antigos não têm autoria.
+   */
+  function renderAuthorship(meal) {
+    const describe = (label, name, email, at) =>
+      `<span title="${UIUtils.escapeHtml(email)}">${label} por ${UIUtils.escapeHtml(name)} em ${UIUtils.formatDateTimeBR(at)}</span>`;
+
+    const parts = [];
+    if (meal.criadoPor) parts.push(describe('Preenchido', meal.criadoPorNome, meal.criadoPor, meal.criadoEm));
+    if (meal.atualizadoPor && meal.atualizadoEm !== meal.criadoEm) {
+      parts.push(describe('Alterado', meal.atualizadoPorNome, meal.atualizadoPor, meal.atualizadoEm));
+    }
+    return parts.length > 0 ? `<div class="meal-authorship">${parts.join('')}</div>` : '';
+  }
+
+  function openPhoto(mealId, index) {
+    const photo = App.getState().meals.find(m => m.id === mealId).fotos[index];
+    UIUtils.openLightbox(photo.url, photo.dataUrl);
   }
 
   /**
@@ -173,65 +262,94 @@ const MealsController = (() => {
     if (elPct) elPct.textContent = `${pct}%`;
   }
 
+  // ==========================================
+  // FORMULÁRIO
+  // ==========================================
+
   /**
    * Abre o modal de nova refeição
-   * @param {Object} activeEvent 
+   * @param {{data?: string, refeicao?: string}} preset - Valores vindos do cardápio previsto
    */
-  function openNewModal(activeEvent = null) {
-    const currentEvent = activeEvent || App.getState().activeEvent;
+  function openNewModal(preset = {}) {
+    const { activeEvent } = App.getState();
+    editingMeal = null;
+    pendingPhotos = [];
     document.getElementById('modal-meal-title').textContent = 'Novo Registro de Refeição';
-    document.getElementById('meal-id').value = '';
     document.getElementById('meal-form').reset();
 
-    const inputGallery = document.getElementById('meal-gallery-input');
-    const inputCamera = document.getElementById('meal-camera-input');
-    if (inputGallery) inputGallery.value = '';
-    if (inputCamera) inputCamera.value = '';
+    if (activeEvent) document.getElementById('meal-event-id').value = activeEvent.id;
+    document.getElementById('meal-date').value = preset.data || UIUtils.getLocalDateISO();
+    document.getElementById('meal-type').value = preset.refeicao || 'Almoço';
 
-    const inputContracted = document.getElementById('meal-contracted');
-    if (inputContracted) inputContracted.value = '';
+    openModal();
+  }
 
-    if (currentEvent) {
-      document.getElementById('meal-event-id').value = currentEvent.id;
-    }
-    document.getElementById('meal-date').value = new Date().toISOString().split('T')[0];
-    document.getElementById('meal-type').value = 'Almoço';
-    document.getElementById('meal-cardapio-ok').checked = true;
-
-    pendingPhotos = [];
-    renderPreviewPhotos();
-
-    UIUtils.openModal('modal-meal');
+  function openFromCardapio(cardapioId) {
+    openNewModal(App.getState().cardapios.find(c => c.id === cardapioId));
   }
 
   /**
    * Abre o modal de edição preenchido com os dados da refeição
-   * @param {Object} meal 
+   * @param {string} mealId
    */
-  function openEditModal(meal) {
-    const currentEvent = App.getState().activeEvent;
+  function openEditModal(mealId) {
+    const meal = App.getState().meals.find(m => m.id === mealId);
+    editingMeal = meal;
+    pendingPhotos = (meal.fotos || []).map(photo => ({ saved: photo }));
     document.getElementById('modal-meal-title').textContent = 'Editar Registro de Refeição';
-    document.getElementById('meal-id').value = meal.id;
-    document.getElementById('meal-event-id').value = meal.eventoId || (currentEvent ? currentEvent.id : '');
-    document.getElementById('meal-date').value = meal.data || '';
-    document.getElementById('meal-type').value = meal.refeicao || 'Café';
-    document.getElementById('meal-count-ref').value = meal.contagemRefeitorio ?? '';
-    document.getElementById('meal-count-gastro').value = meal.contagemGastronomia ?? '';
-    document.getElementById('meal-cardapio-ok').checked = Boolean(meal.cardapioOk);
-    document.getElementById('meal-notes').value = meal.anotacoes || '';
+    document.getElementById('meal-event-id').value = meal.eventoId;
+    document.getElementById('meal-date').value = meal.data;
+    document.getElementById('meal-type').value = meal.refeicao;
+    document.getElementById('meal-count-ref').value = meal.contagemRefeitorio;
+    document.getElementById('meal-count-gastro').value = meal.contagemGastronomia;
+    document.getElementById('meal-contracted').value = meal.totalContratado || '';
+    document.getElementById('meal-cardapio-ok').checked = meal.cardapioOk;
+    document.getElementById('meal-notes').value = meal.anotacoes;
 
-    const inputContracted = document.getElementById('meal-contracted');
-    if (inputContracted) inputContracted.value = meal.totalContratado ? meal.totalContratado : '';
+    openModal();
+  }
 
-    const inputGallery = document.getElementById('meal-gallery-input');
-    const inputCamera = document.getElementById('meal-camera-input');
-    if (inputGallery) inputGallery.value = '';
-    if (inputCamera) inputCamera.value = '';
-
-    pendingPhotos = Array.isArray(meal.fotos) ? [...meal.fotos] : [];
+  function openModal() {
+    suggestedContracted = '';
+    document.getElementById('meal-gallery-input').value = '';
+    document.getElementById('meal-camera-input').value = '';
+    clearComparison();
     renderPreviewPhotos();
-
+    updateFormCardapio();
     UIUtils.openModal('modal-meal');
+  }
+
+  /**
+   * Cardápio da data e refeição escolhidas no formulário
+   */
+  function getFormCardapio() {
+    const { activeEvent } = App.getState();
+    if (!activeEvent || document.getElementById('meal-event-id').value !== activeEvent.id) return null;
+    return findCardapio(document.getElementById('meal-date').value, document.getElementById('meal-type').value);
+  }
+
+  /**
+   * Mostra o cardápio previsto no formulário e sugere o total contratado
+   */
+  function updateFormCardapio() {
+    const cardapio = getFormCardapio();
+    document.getElementById('meal-cardapio-preview').innerHTML = cardapio ? renderCardapioText(cardapio) : '';
+
+    // Não sobrescreve um valor digitado pela pessoa
+    const input = document.getElementById('meal-contracted');
+    if (input.value === suggestedContracted) {
+      suggestedContracted = cardapio && cardapio.quantidade ? String(cardapio.quantidade) : '';
+      input.value = suggestedContracted;
+    }
+    updateCompareButton();
+  }
+
+  /**
+   * Data, refeição ou evento mudou no formulário
+   */
+  function handleSlotChange() {
+    clearComparison();
+    updateFormCardapio();
   }
 
   /**
@@ -240,38 +358,27 @@ const MealsController = (() => {
    */
   async function handlePhotoSelection(event) {
     const files = Array.from(event.target.files || []);
+    event.target.value = '';
     if (files.length === 0) return;
 
-    const gallery = document.getElementById('meal-photos-preview-gallery');
-    if (gallery) {
-      const loadingEl = document.createElement('div');
-      loadingEl.id = 'photo-loading-indicator';
-      loadingEl.style.cssText = 'font-size:0.8rem;color:var(--primary);padding:6px;font-weight:600;display:flex;align-items:center;gap:6px;';
-      loadingEl.innerHTML = '<span>⏳</span> Processando foto(s)...';
-      gallery.appendChild(loadingEl);
+    const room = MAX_PHOTOS - pendingPhotos.length;
+    if (files.length > room) {
+      UIUtils.showToast(`Cada refeição aceita até ${MAX_PHOTOS} fotos.`, 'error');
     }
 
-    for (const file of files) {
+    const gallery = document.getElementById('meal-photos-preview-gallery');
+    gallery.insertAdjacentHTML('beforeend', '<span class="photo-loading">⏳ Processando foto(s)...</span>');
+
+    for (const file of files.slice(0, room)) {
       try {
-        const compressed = await FirebaseService.compressImage(file);
-        pendingPhotos.push({
-          tempFile: file,
-          compressedBlob: compressed.blob,
-          dataUrl: compressed.dataUrl,
-          url: compressed.dataUrl,
-          name: file.name
-        });
+        pendingPhotos.push({ fresh: await FirebaseService.preparePhoto(file) });
       } catch (err) {
-        console.error('MealsController: erro ao comprimir imagem:', err);
-        UIUtils.showToast('Erro ao processar imagem selecionada.', 'error');
+        console.error('MealsController: erro ao processar imagem:', err);
+        UIUtils.showToast(`Não foi possível usar a foto ${file.name}.`, 'error');
       }
     }
 
-    const inputGallery = document.getElementById('meal-gallery-input');
-    const inputCamera = document.getElementById('meal-camera-input');
-    if (inputGallery) inputGallery.value = '';
-    if (inputCamera) inputCamera.value = '';
-
+    clearComparison();
     renderPreviewPhotos();
   }
 
@@ -281,6 +388,7 @@ const MealsController = (() => {
    */
   function removePhoto(index) {
     pendingPhotos.splice(index, 1);
+    clearComparison();
     renderPreviewPhotos();
   }
 
@@ -289,82 +397,147 @@ const MealsController = (() => {
    */
   function renderPreviewPhotos() {
     const gallery = document.getElementById('meal-photos-preview-gallery');
-    if (!gallery) return;
+    updateCompareButton();
 
     if (pendingPhotos.length === 0) {
       gallery.innerHTML = '<span style="font-size:0.78rem;color:var(--slate-400);">Nenhuma foto anexada.</span>';
       return;
     }
 
-    gallery.innerHTML = pendingPhotos.map((p, idx) => `
+    gallery.innerHTML = pendingPhotos.map(({ saved, fresh }, idx) => `
       <div class="photo-preview-item">
-        <img src="${p.url || p.dataUrl}" class="photo-thumb" alt="Preview">
+        <img src="${fresh ? fresh.dataUrl : saved.dataUrl || saved.url}" class="photo-thumb" alt="Preview">
         <button type="button" class="remove-photo-btn" onclick="MealsController.removePhoto(${idx})">&times;</button>
       </div>
     `).join('');
   }
 
+  // ==========================================
+  // CONFERÊNCIA POR IA
+  // ==========================================
+
+  let comparison = null;
+  // Muda sempre que o formulário muda, para descartar respostas que chegarem atrasadas
+  let comparisonRun = 0;
+
+  function clearComparison() {
+    comparison = null;
+    comparisonRun += 1;
+    document.getElementById('meal-ia-result').innerHTML = '';
+  }
+
+  function updateCompareButton() {
+    const cardapio = getFormCardapio();
+    document.getElementById('meal-ia-box').hidden = !IAService.isConfigured();
+    document.getElementById('btn-compare-ia').disabled = !cardapio || pendingPhotos.length === 0;
+    document.getElementById('meal-ia-hint').textContent = cardapio
+      ? 'Compara as fotos com o cardápio previsto e sugere OK ou Divergente.'
+      : 'Disponível quando houver um cardápio importado para esta data e refeição.';
+  }
+
+  async function handleCompare() {
+    const btn = document.getElementById('btn-compare-ia');
+    if (!navigator.onLine) {
+      UIUtils.showToast('A conferência por IA precisa de internet.', 'error');
+      return;
+    }
+
+    clearComparison();
+    const run = comparisonRun;
+    btn.disabled = true;
+    btn.textContent = '🤖 Conferindo...';
+    try {
+      const photos = pendingPhotos
+        .map(({ saved, fresh }) => (fresh ? fresh.fullDataUrl : saved.dataUrl))
+        .filter(dataUrl => dataUrl && dataUrl.startsWith('data:'));
+      const result = await IAService.compare(getFormCardapio().itens, photos);
+      if (run !== comparisonRun) return;
+      comparison = result;
+      renderComparison();
+    } catch (err) {
+      console.error('MealsController: erro na conferência por IA:', err);
+      UIUtils.showToast('A IA não conseguiu conferir agora. Tente de novo ou confira visualmente.', 'error');
+    } finally {
+      btn.textContent = '🤖 Conferir com IA';
+      updateCompareButton();
+    }
+  }
+
+  function describeDifferences({ ausentes, extras }) {
+    return [
+      ausentes.length > 0 ? `faltou ${ausentes.join(', ')}` : '',
+      extras.length > 0 ? `fora do cardápio: ${extras.join(', ')}` : ''
+    ].filter(Boolean).join('; ');
+  }
+
+  function renderComparison() {
+    const { ok, presentes, ausentes, naoVisiveis, extras } = comparison;
+    const line = (label, items) => (items.length > 0
+      ? `<li><strong>${label}:</strong> ${UIUtils.escapeHtml(items.join(', '))}</li>` : '');
+
+    document.getElementById('meal-ia-result').innerHTML = `
+      <div class="ia-result ${ok ? 'is-ok' : 'is-divergent'}">
+        <strong>${ok ? '✔ Sugestão: cardápio OK' : '✖ Sugestão: cardápio divergente'}</strong>
+        <ul>
+          ${line('Faltou', ausentes)}
+          ${line('Fora do cardápio', extras)}
+          ${line('Não dá para ver nas fotos', naoVisiveis)}
+          ${line('Encontrado', presentes)}
+        </ul>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="MealsController.applyComparison()">Usar sugestão</button>
+      </div>
+    `;
+  }
+
   /**
-   * Salva o registro de refeição no Firebase
-   * @param {Event} e 
-   * @param {Function} onSavedCallback 
+   * Marca o formulário conforme a sugestão e registra as diferenças nas observações
    */
-  async function handleSave(e, onSavedCallback) {
+  function applyComparison() {
+    document.getElementById('meal-cardapio-ok').checked = comparison.ok;
+    if (!comparison.ok) {
+      const notes = document.getElementById('meal-notes');
+      const text = `IA: ${describeDifferences(comparison)}`;
+      if (!notes.value.includes(text)) notes.value = [notes.value.trim(), text].filter(Boolean).join('\n');
+    }
+    UIUtils.showToast('Sugestão aplicada. Revise e salve o registro.', 'info');
+  }
+
+  // ==========================================
+  // GRAVAÇÃO E EXCLUSÃO
+  // ==========================================
+
+  /**
+   * Salva o registro de refeição
+   * @param {Event} e 
+   */
+  async function handleSave(e) {
     e.preventDefault();
     const saveBtn = document.getElementById('btn-save-meal');
     saveBtn.disabled = true;
     saveBtn.innerHTML = 'Salvando...';
 
     try {
-      const mealId = document.getElementById('meal-id').value;
-      const eventoId = document.getElementById('meal-event-id').value;
-
-      // Realizar upload de todas as fotos pendentes
-      const finalPhotos = [];
-      for (const p of pendingPhotos) {
-        if (p.url && !p.compressedBlob && !p.tempFile) {
-          finalPhotos.push({
-            id: p.id || Math.random().toString(36).substring(2, 8),
-            url: p.url || '',
-            dataUrl: p.dataUrl || p.url || '',
-            name: p.name || 'foto.jpg',
-            path: p.path || '',
-            width: Number(p.width) || 0,
-            height: Number(p.height) || 0
-          });
-        } else {
-          const uploaded = await FirebaseService.uploadPhoto(p, `eventos/${eventoId}/refeicoes`);
-          if (uploaded) {
-            finalPhotos.push(uploaded);
-          }
-        }
-      }
-
-      const payload = {
-        eventoId: eventoId,
+      const values = {
+        eventoId: document.getElementById('meal-event-id').value,
         data: document.getElementById('meal-date').value,
         refeicao: document.getElementById('meal-type').value,
-        contagemRefeitorio: document.getElementById('meal-count-ref').value,
-        contagemGastronomia: document.getElementById('meal-count-gastro').value,
-        totalContratado: document.getElementById('meal-contracted') ? document.getElementById('meal-contracted').value : '',
+        contagemRefeitorio: Number(document.getElementById('meal-count-ref').value),
+        contagemGastronomia: Number(document.getElementById('meal-count-gastro').value),
+        totalContratado: Number(document.getElementById('meal-contracted').value),
         cardapioOk: document.getElementById('meal-cardapio-ok').checked,
-        anotacoes: document.getElementById('meal-notes').value,
-        fotos: finalPhotos
+        anotacoes: document.getElementById('meal-notes').value
       };
+      const newPhotos = pendingPhotos.filter(p => p.fresh).map(p => p.fresh);
 
-      if (mealId) {
-        await FirebaseService.updateMeal(mealId, payload);
-        UIUtils.showToast('Refeição atualizada com sucesso!', 'success');
+      let confirmed;
+      if (editingMeal) {
+        confirmed = await FirebaseService.updateMeal(editingMeal, values, newPhotos, getRemovedPhotos());
       } else {
-        await FirebaseService.createMeal(payload);
-        UIUtils.showToast('Refeição registrada com sucesso!', 'success');
+        confirmed = await FirebaseService.createMeal(values, newPhotos);
       }
 
       UIUtils.closeModal('modal-meal');
-
-      if (typeof onSavedCallback === 'function') {
-        await onSavedCallback();
-      }
+      UIUtils.showSaved(confirmed, editingMeal ? 'Refeição atualizada com sucesso!' : 'Refeição registrada com sucesso!');
     } catch (err) {
       console.error('MealsController: erro ao salvar refeição:', err);
       UIUtils.showToast('Erro ao salvar refeição. Tente novamente.', 'error');
@@ -375,77 +548,85 @@ const MealsController = (() => {
   }
 
   /**
+   * Fotos retiradas durante a edição, na versão atual do registro: o envio em
+   * segundo plano pode ter completado a foto depois que o formulário foi aberto
+   */
+  function getRemovedPhotos() {
+    const keptIds = pendingPhotos.filter(p => p.saved).map(p => p.saved.id);
+    const removedIds = (editingMeal.fotos || []).map(p => p.id).filter(id => !keptIds.includes(id));
+    const current = App.getState().meals.find(m => m.id === editingMeal.id) || editingMeal;
+    return (current.fotos || []).filter(p => removedIds.includes(p.id));
+  }
+
+  /**
    * Exclui um registro de refeição com confirmação
    * @param {string} id 
-   * @param {Function} onDeletedCallback 
    */
-  async function handleDelete(id, onDeletedCallback) {
-    if (confirm('Tem certeza que deseja excluir este registro de refeição?')) {
-      try {
-        await FirebaseService.deleteMeal(id);
-        UIUtils.showToast('Registro excluído com sucesso.', 'info');
-        if (typeof onDeletedCallback === 'function') {
-          await onDeletedCallback(id);
-        }
-      } catch (err) {
-        console.error('MealsController: erro ao excluir refeição:', err);
-        UIUtils.showToast('Erro ao excluir refeição.', 'error');
-      }
+  async function handleDelete(id) {
+    if (!confirm('Tem certeza que deseja excluir este registro de refeição?')) return;
+    try {
+      const confirmed = await FirebaseService.deleteMeal(id);
+      UIUtils.showSaved(confirmed, 'Registro excluído com sucesso.');
+    } catch (err) {
+      console.error('MealsController: erro ao excluir refeição:', err);
+      UIUtils.showToast('Erro ao excluir refeição.', 'error');
     }
   }
 
   /**
-   * Aplica filtros de data e tipo de refeição na lista
-   * @param {Array} fullMealsList 
+   * Remove uma refeição prevista do cardápio importado
+   * @param {string} id
    */
-  function applyFilters(fullMealsList) {
+  async function handleDeleteCardapio(id) {
+    if (!confirm('Remover esta refeição do cardápio previsto?')) return;
+    try {
+      const confirmed = await FirebaseService.deleteCardapio(id);
+      UIUtils.showSaved(confirmed, 'Refeição removida do cardápio.');
+    } catch (err) {
+      console.error('MealsController: erro ao remover do cardápio:', err);
+      UIUtils.showToast('Erro ao remover do cardápio.', 'error');
+    }
+  }
+
+  /**
+   * Atualiza a lista na tela, respeitando os filtros de data e tipo de refeição
+   */
+  function refresh() {
+    const { meals, cardapios } = App.getState();
     const dateVal = document.getElementById('filter-date').value;
     const typeVal = document.getElementById('filter-meal-type').value;
+    const matches = item => (!dateVal || item.data === dateVal) && (!typeVal || item.refeicao === typeVal);
 
-    let filtered = [...fullMealsList];
-    if (dateVal) filtered = filtered.filter(m => m.data === dateVal);
-    if (typeVal) filtered = filtered.filter(m => m.refeicao === typeVal);
-
-    render(filtered);
+    render(meals.filter(matches), cardapios.filter(matches));
+    updateKPIs(meals);
   }
 
   /**
    * Limpa os filtros aplicados
-   * @param {Array} fullMealsList 
    */
-  function clearFilters(fullMealsList) {
-    const dateInput = document.getElementById('filter-date');
-    const typeSelect = document.getElementById('filter-meal-type');
-    if (dateInput) dateInput.value = '';
-    if (typeSelect) typeSelect.value = '';
-    render(fullMealsList);
+  function clearFilters() {
+    document.getElementById('filter-date').value = '';
+    document.getElementById('filter-meal-type').value = '';
+    refresh();
   }
 
   return {
-    render,
-    updateKPIs,
+    refresh,
+    clearFilters,
+    withContracted,
     openNewModal,
+    openFromCardapio,
     openEditModal,
+    openPhoto,
+    handleSlotChange,
     handlePhotoSelection,
     removePhoto,
-    renderPreviewPhotos,
+    handleCompare,
+    applyComparison,
     handleSave,
     handleDelete,
-    applyFilters,
-    clearFilters
+    handleDeleteCardapio
   };
 })();
 
-// Aliases globais para compatibilidade
 window.MealsController = MealsController;
-window.renderizarRefeicoes = (list) => MealsController.render(list || App.getState().meals);
-window.abrirModalRefeicao = () => MealsController.openNewModal(App.getState().activeEvent);
-window.editarRefeicao = (meal) => MealsController.openEditModal(meal);
-window.handleSelectedPhotos = (e) => MealsController.handlePhotoSelection(e);
-window.removerFotoAnexada = (idx) => MealsController.removePhoto(idx);
-window.renderizarPreviewFotos = MealsController.renderPreviewPhotos;
-window.salvarRefeicao = (e) => MealsController.handleSave(e, () => App.reloadMeals());
-window.removerRefeicao = (id) => MealsController.handleDelete(id, () => App.reloadMeals());
-window.filtrarRefeicoes = () => MealsController.applyFilters(App.getState().meals);
-window.limparFiltros = () => MealsController.clearFilters(App.getState().meals);
-window.atualizarKPIs = () => MealsController.updateKPIs(App.getState().meals);

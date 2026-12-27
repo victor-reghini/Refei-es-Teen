@@ -19,14 +19,18 @@ const AuthService = (() => {
 
   let auth = null;
   let papel = null;
-  let onAuthorized = null;
+  let stopWatchingAccess = null;
+  let onGranted = null;
+  let onRevoked = null;
 
   /**
    * Observa a sessão e libera o app somente para usuários autorizados
-   * @param {Function} onAuthorizedCallback - Chamado quando o acesso é liberado
+   * @param {Function} onGrantedCallback - Chamado quando o acesso é liberado
+   * @param {Function} onRevokedCallback - Chamado quando a sessão termina ou é bloqueada
    */
-  function init(onAuthorizedCallback) {
-    onAuthorized = onAuthorizedCallback;
+  function init(onGrantedCallback, onRevokedCallback) {
+    onGranted = onGrantedCallback;
+    onRevoked = onRevokedCallback;
 
     if (!FirebaseService.isConnected() || typeof firebase.auth !== 'function') {
       showScreen('error', 'Não foi possível conectar ao servidor. Verifique a internet e tente de novo.');
@@ -35,53 +39,62 @@ const AuthService = (() => {
 
     auth = firebase.auth();
     auth.languageCode = 'pt-BR';
-    auth.onAuthStateChanged(checkAccess);
+    auth.onAuthStateChanged(watchAccess);
   }
 
   /**
-   * Verifica se o usuário logado está na lista de acesso
+   * Acompanha o cadastro do usuário: um bloqueio vale na hora, mesmo com o app aberto
    * @param {Object|null} user
    */
-  async function checkAccess(user) {
-    papel = null;
+  function watchAccess(user) {
+    if (stopWatchingAccess) stopWatchingAccess();
+    stopWatchingAccess = null;
 
     if (!user) {
-      showScreen('login');
+      revoke('login');
       return;
     }
 
-    showScreen('loading');
-
-    let role = null;
-    try {
-      role = await FirebaseService.getUserRole(user.email);
-    } catch (err) {
-      console.error('AuthService: erro ao verificar acesso:', err);
-      if (auth.currentUser === user) {
-        showScreen('error', 'Não foi possível verificar seu acesso. Verifique a internet e tente de novo.');
+    revoke('loading');
+    stopWatchingAccess = FirebaseService.watchOwnAccess(user.email, access => {
+      if (access.papel) {
+        grant(user, access.papel);
+      } else if (access.fromCache) {
+        // Sem resposta do servidor não dá para afirmar que a pessoa não tem acesso
+        if (!papel && !navigator.onLine) {
+          showScreen('error', 'Sem internet para verificar seu acesso. O app abre sozinho quando a conexão voltar.');
+        }
+      } else {
+        revoke('denied', user.email);
       }
-      return;
-    }
+    }, err => {
+      if (err.code === 'permission-denied') {
+        revoke('denied', user.email);
+      } else {
+        console.error('AuthService: erro ao verificar acesso:', err);
+        revoke('error', 'Não foi possível verificar seu acesso. Verifique a internet e tente de novo.');
+      }
+    });
+  }
 
-    // A sessão pode ter mudado enquanto a consulta estava em andamento
-    if (auth.currentUser !== user) return;
-
-    if (!role) {
-      FirebaseService.clearLocalData();
-      showScreen('denied', user.email);
-      return;
-    }
-
-    papel = role;
-    const userEl = document.getElementById('nav-user-name');
-    if (userEl) {
-      userEl.textContent = user.displayName || user.email;
-      userEl.title = user.email;
-    }
+  function grant(user, newPapel) {
+    const wasGranted = Boolean(papel);
+    papel = newPapel;
     document.body.classList.toggle('is-admin', papel === 'admin');
-    document.body.classList.add('is-authorized');
+    if (wasGranted) return;
 
-    if (typeof onAuthorized === 'function') await onAuthorized();
+    const userEl = document.getElementById('nav-user-name');
+    userEl.textContent = user.displayName || user.email;
+    userEl.title = user.email;
+    document.body.classList.add('is-authorized');
+    onGranted();
+  }
+
+  function revoke(screen, detail) {
+    const wasGranted = Boolean(papel);
+    papel = null;
+    showScreen(screen, detail);
+    if (wasGranted) onRevoked();
   }
 
   /**
@@ -126,12 +139,22 @@ const AuthService = (() => {
   }
 
   /**
-   * Encerra a sessão e remove os dados guardados neste aparelho pelo app
+   * Encerra a sessão e apaga os dados guardados neste aparelho, desde que
+   * não haja nada esperando para ser enviado
    */
   async function signOut() {
+    const pending = SyncService.hasPending();
+    if (pending && !confirm('Há dados deste aparelho que ainda não foram enviados. Se você sair, eles só serão enviados quando você entrar de novo aqui. Sair mesmo assim?')) {
+      return;
+    }
+
     try {
       await auth.signOut();
-      FirebaseService.clearLocalData();
+      if (!pending) {
+        const db = FirebaseService.getDb();
+        await db.terminate();
+        await db.clearPersistence().catch(() => {}); // Falha se o app estiver aberto em outra aba
+      }
       window.location.reload();
     } catch (err) {
       console.error('AuthService: erro ao sair:', err);
@@ -143,7 +166,7 @@ const AuthService = (() => {
     init,
     signIn,
     signOut,
-    isAdmin: () => papel === 'admin'
+    getEmail: () => auth.currentUser.email.toLowerCase()
   };
 })();
 

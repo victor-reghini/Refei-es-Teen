@@ -35,6 +35,16 @@ const UIUtils = (() => {
   }
 
   /**
+   * Confirma uma gravação, avisando quando ela ainda depende de internet
+   * @param {boolean} confirmed - true se o servidor já recebeu
+   * @param {string} message
+   */
+  function showSaved(confirmed, message) {
+    if (confirmed) showToast(message, 'success');
+    else showToast('Salvo neste aparelho. Será enviado assim que houver conexão.', 'info');
+  }
+
+  /**
    * Abre um modal pelo seu ID de elemento
    * @param {string} modalId 
    */
@@ -55,12 +65,17 @@ const UIUtils = (() => {
   /**
    * Abre visualizador ampliado de imagem (Lightbox)
    * @param {string} url 
+   * @param {string} fallbackUrl - Usada se a imagem não carregar (ex.: sem internet)
    */
-  function openLightbox(url) {
+  function openLightbox(url, fallbackUrl = '') {
     const img = document.getElementById('lightbox-img');
     const lightbox = document.getElementById('lightbox');
     if (img && lightbox) {
-      img.src = url;
+      img.onerror = () => {
+        img.onerror = null;
+        if (fallbackUrl) img.src = fallbackUrl;
+      };
+      img.src = url || fallbackUrl;
       lightbox.classList.add('active');
     }
   }
@@ -83,6 +98,31 @@ const UIUtils = (() => {
     const parts = dateStr.split('T')[0].split('-');
     if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
     return dateStr;
+  }
+
+  /**
+   * Data no formato YYYY-MM-DD, no fuso do aparelho (toISOString usaria UTC,
+   * que no Brasil já é o dia seguinte a partir das 21h)
+   * @param {number} daysFromToday
+   * @returns {string}
+   */
+  function getLocalDateISO(daysFromToday = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + daysFromToday);
+    return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  }
+
+  /**
+   * Formata um instante ISO como "11/07 às 12:30", no fuso do aparelho
+   * @param {string} isoStr
+   * @returns {string}
+   */
+  function formatDateTimeBR(isoStr) {
+    const d = new Date(isoStr);
+    if (isNaN(d)) return '';
+    const date = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `${date} às ${time}`;
   }
 
   /**
@@ -168,11 +208,14 @@ const UIUtils = (() => {
 
   return {
     showToast,
+    showSaved,
     openModal,
     closeModal,
     openLightbox,
     closeLightbox,
     formatDateBR,
+    formatDateTimeBR,
+    getLocalDateISO,
     getWeekdayBR,
     getMealIcon,
     getMealColorHex,

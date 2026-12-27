@@ -238,7 +238,7 @@ const PDFService = (() => {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(255, 255, 255);
-      const dayHeaderStr = `DATA: ${weekday ? weekday.toUpperCase() + ' - ' : ''}${dateFormatted} (${dateMeals.length} refeicao${dateMeals.length > 1 ? 'oes' : ''})`;
+      const dayHeaderStr = `DATA: ${weekday ? weekday.toUpperCase() + ' - ' : ''}${dateFormatted} (${dateMeals.length} ${dateMeals.length > 1 ? 'refeicoes' : 'refeicao'})`;
       doc.text(dayHeaderStr, margin + 4, cursorY + 4.8);
       cursorY += 9;
 
@@ -387,7 +387,7 @@ const PDFService = (() => {
     }
 
     const safeFileName = (eventName || 'Evento').replace(/[^a-zA-Z0-9_-]/g, '_');
-    doc.save(`Relatorio_Refeicoes_${safeFileName}_${new Date().toISOString().split('T')[0]}.pdf`);
+    doc.save(`Relatorio_Refeicoes_${safeFileName}_${UIUtils.getLocalDateISO()}.pdf`);
   }
 
   return {

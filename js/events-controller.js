@@ -22,7 +22,7 @@ const EventsController = (() => {
           <div class="empty-state-icon">📅</div>
           <h4>Nenhum evento criado</h4>
           <p>É preciso ter um evento para registrar refeições.</p>
-          <button class="btn btn-primary admin-only" onclick="EventsController.openNewModal()">➕ Criar Evento</button>
+          <button class="btn btn-primary" onclick="EventsController.openNewModal()">➕ Criar Evento</button>
         </div>
       `;
       return;
@@ -31,7 +31,6 @@ const EventsController = (() => {
     let html = '';
     eventsList.forEach(event => {
       const isCurrent = currentActiveEvent && currentActiveEvent.id === event.id;
-      const eventJsonEscaped = JSON.stringify(event).replace(/'/g, '&apos;');
 
       html += `
         <div class="event-card ${isCurrent ? 'current-active' : ''}">
@@ -44,7 +43,7 @@ const EventsController = (() => {
             </div>
             
             <div style="font-size:0.84rem;color:var(--slate-600);margin-top:6px;display:flex;flex-direction:column;gap:3px;">
-              <div>📍 ${event.local || 'Local não informado'}</div>
+              <div>📍 ${UIUtils.escapeHtml(event.local) || 'Local não informado'}</div>
               <div>🗓️ ${UIUtils.formatDateBR(event.dataInicio)} até ${UIUtils.formatDateBR(event.dataFim || event.dataInicio)}</div>
               ${event.descricao ? `<p style="color:var(--slate-500);font-size:0.8rem;margin-top:2px;">${UIUtils.escapeHtml(event.descricao)}</p>` : ''}
             </div>
@@ -54,13 +53,13 @@ const EventsController = (() => {
             <button class="btn btn-primary btn-sm" onclick="App.selectAndOpenEvent('${event.id}')">
               🍽️ Refeições
             </button>
-            <button class="btn btn-secondary btn-sm" onclick='App.exportEventPDF(${eventJsonEscaped})' title="Exportar PDF">
+            <button class="btn btn-secondary btn-sm" onclick="App.exportEventPDF('${event.id}')" title="Exportar PDF">
               📄 PDF
             </button>
-            <button class="btn btn-secondary btn-sm admin-only" onclick='EventsController.openEditModal(${eventJsonEscaped})' title="Editar">
+            <button class="btn btn-secondary btn-sm" onclick="EventsController.openEditModal('${event.id}')" title="Editar">
               ✏️
             </button>
-            <button class="btn btn-danger btn-sm admin-only" onclick="EventsController.handleDelete('${event.id}', () => App.refreshEvents())" title="Excluir">
+            <button class="btn btn-danger btn-sm" onclick="EventsController.handleDelete('${event.id}')" title="Excluir">
               🗑️
             </button>
           </div>
@@ -79,17 +78,17 @@ const EventsController = (() => {
     document.getElementById('event-id').value = '';
     document.getElementById('event-form').reset();
     document.getElementById('event-active').checked = true;
-    document.getElementById('event-date-start').value = new Date().toISOString().split('T')[0];
-    document.getElementById('event-date-end').value = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+    document.getElementById('event-date-start').value = UIUtils.getLocalDateISO();
+    document.getElementById('event-date-end').value = UIUtils.getLocalDateISO(7);
     UIUtils.openModal('modal-event');
   }
 
   /**
    * Abre o modal preenchido para edição de um evento existente
-   * @param {Object} event 
+   * @param {string} id 
    */
-  function openEditModal(event) {
-    if (!event) return openNewModal();
+  function openEditModal(id) {
+    const event = App.getState().events.find(e => e.id === id);
     document.getElementById('modal-event-title').textContent = 'Editar Evento';
     document.getElementById('event-id').value = event.id;
     document.getElementById('event-name').value = event.nome || '';
@@ -104,9 +103,8 @@ const EventsController = (() => {
   /**
    * Manipula o envio do formulário de evento (Criação / Atualização)
    * @param {Event} e 
-   * @param {Function} onSavedCallback 
    */
-  async function handleSave(e, onSavedCallback) {
+  async function handleSave(e) {
     e.preventDefault();
     const saveBtn = document.getElementById('btn-save-event');
     saveBtn.disabled = true;
@@ -123,20 +121,12 @@ const EventsController = (() => {
         ativo: document.getElementById('event-active').checked
       };
 
-      let savedEvent = null;
-      if (eventId) {
-        savedEvent = await FirebaseService.updateEvent(eventId, payload);
-        UIUtils.showToast('Evento atualizado com sucesso!', 'success');
-      } else {
-        savedEvent = await FirebaseService.createEvent(payload);
-        UIUtils.showToast('Evento criado com sucesso!', 'success');
-      }
+      const confirmed = eventId
+        ? await FirebaseService.updateEvent(eventId, payload)
+        : await FirebaseService.createEvent(payload);
 
       UIUtils.closeModal('modal-event');
-
-      if (typeof onSavedCallback === 'function') {
-        await onSavedCallback(savedEvent);
-      }
+      UIUtils.showSaved(confirmed, eventId ? 'Evento atualizado com sucesso!' : 'Evento criado com sucesso!');
     } catch (err) {
       console.error('EventsController: erro ao salvar evento:', err);
       UIUtils.showToast('Erro ao salvar evento.', 'error');
@@ -149,20 +139,20 @@ const EventsController = (() => {
   /**
    * Confirma e executa a exclusão de um evento
    * @param {string} id 
-   * @param {Function} onDeletedCallback 
    */
-  async function handleDelete(id, onDeletedCallback) {
-    if (confirm('Atenção: Ao excluir este evento, todas as refeições vinculadas a ele também serão excluídas. Deseja continuar?')) {
-      try {
-        await FirebaseService.deleteEvent(id);
-        UIUtils.showToast('Evento excluído com sucesso.', 'info');
-        if (typeof onDeletedCallback === 'function') {
-          await onDeletedCallback(id);
-        }
-      } catch (err) {
-        console.error('EventsController: erro ao excluir evento:', err);
-        UIUtils.showToast('Erro ao excluir evento.', 'error');
-      }
+  async function handleDelete(id) {
+    if (!navigator.onLine) {
+      UIUtils.showToast('Conecte-se à internet para excluir um evento.', 'error');
+      return;
+    }
+    if (!confirm('Atenção: Ao excluir este evento, todas as refeições e cardápios vinculados a ele também serão excluídos. Deseja continuar?')) return;
+
+    try {
+      const confirmed = await FirebaseService.deleteEvent(id);
+      UIUtils.showSaved(confirmed, 'Evento excluído com sucesso.');
+    } catch (err) {
+      console.error('EventsController: erro ao excluir evento:', err);
+      UIUtils.showToast('Erro ao excluir evento.', 'error');
     }
   }
 
@@ -175,10 +165,4 @@ const EventsController = (() => {
   };
 })();
 
-// Aliases globais para compatibilidade
 window.EventsController = EventsController;
-window.renderizarEventos = () => EventsController.render(App.getState().events, App.getState().activeEvent);
-window.abrirModalNovoEvento = EventsController.openNewModal;
-window.abrirModalEvento = EventsController.openEditModal;
-window.salvarEvento = (e) => EventsController.handleSave(e, () => App.refreshEvents());
-window.removerEvento = (id) => EventsController.handleDelete(id, () => App.refreshEvents());
