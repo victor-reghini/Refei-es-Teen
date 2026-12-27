@@ -3,6 +3,12 @@
 
 <head>
   <meta charset="UTF-8">
+  <!-- O app mudou para o Netlify: quem abre o endereço antigo (GitHub Pages) vai para o novo -->
+  <script>
+    if (location.hostname === 'victor-reghini.github.io' && navigator.onLine) {
+      location.replace('https://refeicoes-teen.netlify.app/');
+    }
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Controle de Refeições • TeenStreet</title>
 
