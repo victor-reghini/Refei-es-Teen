@@ -428,10 +428,9 @@ const MealsController = (() => {
 
   function updateCompareButton() {
     const cardapio = getFormCardapio();
-    document.getElementById('meal-ia-box').hidden = !IAService.isConfigured();
     document.getElementById('btn-compare-ia').disabled = !cardapio || pendingPhotos.length === 0;
     document.getElementById('meal-ia-hint').textContent = cardapio
-      ? 'Compara as fotos com o cardápio previsto e sugere OK ou Divergente.'
+      ? 'Compara as fotos com o cardápio previsto e sugere OK ou Divergente. As fotos são enviadas ao Google: mostre só a comida, sem rostos nem crachás.'
       : 'Disponível quando houver um cardápio importado para esta data e refeição.';
   }
 
@@ -456,7 +455,7 @@ const MealsController = (() => {
       renderComparison();
     } catch (err) {
       console.error('MealsController: erro na conferência por IA:', err);
-      UIUtils.showToast('A IA não conseguiu conferir agora. Tente de novo ou confira visualmente.', 'error');
+      UIUtils.showToast(err.fromServer ? err.message : 'A IA não respondeu. Tente de novo ou confira visualmente.', 'error');
     } finally {
       btn.textContent = '🤖 Conferir com IA';
       updateCompareButton();
@@ -466,25 +465,34 @@ const MealsController = (() => {
   function describeDifferences({ ausentes, extras }) {
     return [
       ausentes.length > 0 ? `faltou ${ausentes.join(', ')}` : '',
-      extras.length > 0 ? `fora do cardápio: ${extras.join(', ')}` : ''
+      extras.length > 0 ? `a mais: ${extras.join(', ')}` : ''
     ].filter(Boolean).join('; ');
   }
 
+  const VERDICTS = {
+    ok: { css: 'is-ok', title: '✔ Sugestão: cardápio OK' },
+    parcial: { css: 'is-ok', title: '✔ Sugestão: OK no que aparece nas fotos' },
+    divergente: { css: 'is-divergent', title: '✖ Sugestão: cardápio divergente' },
+    inconclusivo: { css: '', title: 'As fotos não mostram os itens do cardápio. Envie outras fotos.' }
+  };
+
   function renderComparison() {
-    const { ok, presentes, ausentes, naoVisiveis, extras } = comparison;
+    const { veredito, presentes, ausentes, naoVisiveis, extras, fotosUsadas, fotosTotal } = comparison;
+    const { css, title } = VERDICTS[veredito];
     const line = (label, items) => (items.length > 0
       ? `<li><strong>${label}:</strong> ${UIUtils.escapeHtml(items.join(', '))}</li>` : '');
 
     document.getElementById('meal-ia-result').innerHTML = `
-      <div class="ia-result ${ok ? 'is-ok' : 'is-divergent'}">
-        <strong>${ok ? '✔ Sugestão: cardápio OK' : '✖ Sugestão: cardápio divergente'}</strong>
+      <div class="ia-result ${css}">
+        <strong>${title}</strong>
         <ul>
           ${line('Faltou', ausentes)}
-          ${line('Fora do cardápio', extras)}
+          ${line('A mais (não conta como divergência)', extras)}
           ${line('Não dá para ver nas fotos', naoVisiveis)}
           ${line('Encontrado', presentes)}
+          ${fotosUsadas < fotosTotal ? line('Fotos conferidas', [`${fotosUsadas} de ${fotosTotal}`]) : ''}
         </ul>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="MealsController.applyComparison()">Usar sugestão</button>
+        ${veredito === 'inconclusivo' ? '' : '<button type="button" class="btn btn-secondary btn-sm" onclick="MealsController.applyComparison()">Usar sugestão</button>'}
       </div>
     `;
   }
@@ -493,10 +501,11 @@ const MealsController = (() => {
    * Marca o formulário conforme a sugestão e registra as diferenças nas observações
    */
   function applyComparison() {
-    document.getElementById('meal-cardapio-ok').checked = comparison.ok;
-    if (!comparison.ok) {
+    document.getElementById('meal-cardapio-ok').checked = comparison.veredito !== 'divergente';
+    const differences = describeDifferences(comparison);
+    if (differences) {
       const notes = document.getElementById('meal-notes');
-      const text = `IA: ${describeDifferences(comparison)}`;
+      const text = `IA: ${differences}`;
       if (!notes.value.includes(text)) notes.value = [notes.value.trim(), text].filter(Boolean).join('\n');
     }
     UIUtils.showToast('Sugestão aplicada. Revise e salve o registro.', 'info');
