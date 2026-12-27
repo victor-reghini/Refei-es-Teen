@@ -217,7 +217,10 @@ const CardapioService = (() => {
       UIUtils.showSaved(confirmed, 'Cardápio importado com sucesso!');
     } catch (err) {
       console.error('CardapioService: erro ao importar:', err);
-      UIUtils.showToast(err.message || 'Erro ao importar o cardápio.', 'error');
+      const message = err.code === 'permission-denied'
+        ? 'O Firebase recusou a importação. Publique a versão atual do firestore.rules no console e tente de novo.'
+        : err.message || 'Erro ao importar o cardápio.';
+      UIUtils.showToast(message, 'error');
     }
   }
 
