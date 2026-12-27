@@ -473,6 +473,7 @@ const MealsController = (() => {
 
   const VERDICTS = {
     ok: { css: 'is-ok', title: '✔ Sugestão: cardápio OK' },
+    parcial: { css: 'is-ok', title: '✔ Sugestão: OK no que aparece nas fotos' },
     divergente: { css: 'is-divergent', title: '✖ Sugestão: cardápio divergente' },
     inconclusivo: { css: '', title: 'As fotos não mostram os itens do cardápio. Envie outras fotos.' }
   };
@@ -501,7 +502,7 @@ const MealsController = (() => {
    * Marca o formulário conforme a sugestão e registra as diferenças nas observações
    */
   function applyComparison() {
-    document.getElementById('meal-cardapio-ok').checked = comparison.veredito === 'ok';
+    document.getElementById('meal-cardapio-ok').checked = comparison.veredito !== 'divergente';
     const differences = describeDifferences(comparison);
     if (differences) {
       const notes = document.getElementById('meal-notes');

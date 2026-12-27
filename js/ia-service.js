@@ -17,7 +17,8 @@ const IAService = (() => {
    *
    * veredito:
    *   'divergente'   - falta algum item do cardápio
-   *   'ok'           - nada falta; pratos a mais são listados, mas não contam como divergência
+   *   'ok'           - todos os itens aparecem; pratos a mais são listados, mas não contam como divergência
+   *   'parcial'      - nada falta, mas há itens que as fotos não mostram
    *   'inconclusivo' - nenhum item do cardápio aparece nas fotos
    *
    * @param {string[]} itens - Linhas do cardápio
@@ -35,11 +36,13 @@ const IAService = (() => {
     const byStatus = status => data.itens.filter(i => i.situacao === status).map(i => i.nome);
     const presentes = byStatus('presente');
     const ausentes = byStatus('ausente');
+    const naoVisiveis = byStatus('nao_visivel');
     let veredito = 'ok';
     if (ausentes.length > 0) veredito = 'divergente';
     else if (presentes.length === 0) veredito = 'inconclusivo';
+    else if (naoVisiveis.length > 0) veredito = 'parcial';
 
-    return { veredito, presentes, ausentes, naoVisiveis: byStatus('nao_visivel'), extras: data.extras };
+    return { veredito, presentes, ausentes, naoVisiveis, extras: data.extras };
   }
 
   return {
